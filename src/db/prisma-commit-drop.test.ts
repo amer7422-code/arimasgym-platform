@@ -185,3 +185,33 @@ test(`[${MODE}] idle_in_transaction_session_timeout ends a transaction left idle
   }
   assert.ok(ok, 'the same client works again');
 });
+
+// ---- Role-level settings (db/ops/app_role_settings.sql, applied by db/ci/prepare_prisma_db.sh with idle_tx=8s) ----
+const ROLE_IDLE_MS = Number(process.env.ROLE_IDLE_MS ?? 8000);
+
+test(`[${MODE}] the app role carries the role-level connection settings on a fresh session`, async (t) => {
+  const rows = await withTenant(direct, tenantId, (tx) => tx.$queryRaw<{ name: string; setting: string; source: string }[]>`
+    SELECT name, setting, source FROM pg_settings
+     WHERE name IN ('idle_in_transaction_session_timeout','tcp_keepalives_idle','tcp_keepalives_interval','tcp_keepalives_count')
+     ORDER BY name`);
+  t.diagnostic(`role settings seen by ${MODE}: ${rows.map((r) => `${r.name}=${r.setting}(${r.source})`).join(' ')}`);
+  const by = Object.fromEntries(rows.map((r) => [r.name, r]));
+  assert.equal(by.idle_in_transaction_session_timeout?.setting, String(ROLE_IDLE_MS));
+  assert.equal(by.idle_in_transaction_session_timeout?.source, 'user', 'it comes from the role, not from the session or a SET LOCAL');
+  assert.equal(by.tcp_keepalives_idle?.setting, '60');
+  assert.equal(by.tcp_keepalives_interval?.setting, '10');
+  assert.equal(by.tcp_keepalives_count?.setting, '6');
+});
+
+test(`[${MODE}] role-level idle_in_transaction_session_timeout ends an idle transaction with NO per-transaction SET`, async (t) => {
+  const code = 'RI' + run.slice(0, 5).toUpperCase();
+  let err: unknown;
+  await withTenant(direct, tenantId, async (tx) => {
+    await tx.branch.create({ data: newBranch(code) });
+    await sleep(ROLE_IDLE_MS + 2000);
+    await tx.$queryRaw`SELECT 1`;
+  }, { maxWait: 30_000, timeout: 60_000 }).catch((e) => { err = e; });
+  t.diagnostic(`role-level idle: caller error: ${err ? errInfo(err) : 'none'}; rows committed=${await count(code)}`);
+  assert.ok(err, 'the server must end the idle transaction by the role-level setting alone');
+  assert.equal(await count(code), 0, 'nothing committed');
+});

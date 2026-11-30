@@ -42,6 +42,12 @@ model Tenant {
   inboxMessages   InboxMessage[]
   idempotencyKeys IdempotencyKey[]
   auditLogs       AuditLog[]
+  users           User[]
+  userCredentials UserCredential[]
+  mobileDevices   MobileDevice[]
+  sessions        Session[]
+  refreshTokens   RefreshToken[]
+  mfaFactors      MfaFactor[]
 
   @@map("tenants")
   @@schema("core")
@@ -167,5 +173,134 @@ model DomainEventRegistry {
 
   @@id([eventType, version])
   @@map("domain_event_registry")
+  @@schema("core")
+}
+
+// ---- Phase 1C dose 1C-1 (D01 identity), migration 0006. The optional composite FK sessions(tenant_id, device_id) is a database
+// FOREIGN KEY only (same reason as outbox_messages.branch_id); it is pinned in db/ci/prisma-diff-allowed.expected.
+model User {
+  id            String    @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  principalType String    @map("principal_type")
+  email         String?
+  phoneE164     String?   @map("phone_e164")
+  displayName   String?   @map("display_name")
+  status        String    @default("INVITED")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  tenant        Tenant          @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  credential    UserCredential?
+  mobileDevices MobileDevice[]
+  sessions      Session[]
+  mfaFactors    MfaFactor[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, id, principalType])
+  @@map("users")
+  @@schema("core")
+}
+
+model UserCredential {
+  id                String    @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  tenantId          String    @map("tenant_id") @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  principalType     String    @default("STAFF") @map("principal_type")
+  passwordHash      String    @map("password_hash")
+  algorithm         String
+  failedAttempts    Int       @default(0) @map("failed_attempts")
+  lockedUntil       DateTime? @map("locked_until") @db.Timestamptz(6)
+  passwordChangedAt DateTime  @default(now()) @map("password_changed_at") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user   User   @relation(fields: [tenantId, userId, principalType], references: [tenantId, id, principalType], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, userId])
+  @@map("user_credentials")
+  @@schema("core")
+}
+
+model MobileDevice {
+  id            String    @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  principalType String    @default("MEMBER") @map("principal_type")
+  platform      String
+  publicKey     Bytes     @map("public_key")
+  label         String?
+  lastSeenAt    DateTime? @map("last_seen_at") @db.Timestamptz(6)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user   User   @relation(fields: [tenantId, userId, principalType], references: [tenantId, id, principalType], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, publicKey])
+  @@map("mobile_devices")
+  @@schema("core")
+}
+
+model Session {
+  id            String    @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  principalType String    @map("principal_type")
+  deviceId      String?   @map("device_id") @db.Uuid
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedReason String?   @map("revoked_reason")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user          User           @relation(fields: [tenantId, userId, principalType], references: [tenantId, id, principalType], onDelete: NoAction, onUpdate: NoAction)
+  refreshTokens RefreshToken[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, userId], map: "sessions_user_idx")
+  @@map("sessions")
+  @@schema("core")
+}
+
+model RefreshToken {
+  id        String    @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  sessionId String    @map("session_id") @db.Uuid
+  tokenHash Bytes     @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  session Session @relation(fields: [tenantId, sessionId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, tokenHash])
+  @@index([tenantId, sessionId], map: "refresh_tokens_session_idx")
+  @@map("refresh_tokens")
+  @@schema("core")
+}
+
+model MfaFactor {
+  id               String    @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  principalType    String    @default("STAFF") @map("principal_type")
+  kind             String    @default("TOTP")
+  secretCiphertext Bytes     @map("secret_ciphertext")
+  confirmedAt      DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  lastUsedCounter  BigInt?   @map("last_used_counter")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user   User   @relation(fields: [tenantId, userId, principalType], references: [tenantId, id, principalType], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("mfa_factors")
   @@schema("core")
 }
