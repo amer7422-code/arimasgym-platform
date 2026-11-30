@@ -1,0 +1,97 @@
+check|core.audit_log.audit_log_action_check|CHECK ((action ~ '^[a-z0-9_.]{3,120}$'::text))
+check|core.audit_log.audit_log_actor_type_check|CHECK ((actor_type = ANY (ARRAY['USER'::text, 'DEVICE'::text, 'SYSTEM'::text, 'PLATFORM_ADMIN'::text])))
+check|core.branches.branches_check|CHECK (((name_ar IS NOT NULL) OR (name_en IS NOT NULL)))
+check|core.branches.branches_code_check|CHECK ((code ~ '^[A-Z0-9_-]{1,32}$'::text))
+check|core.branches.branches_default_language_check|CHECK ((default_language = ANY (ARRAY['ar'::text, 'en'::text])))
+check|core.branches.branches_functional_currency_check|CHECK ((functional_currency ~ '^[A-Z]{3}$'::text))
+check|core.branches.branches_status_check|CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'CLOSED'::text])))
+check|core.domain_event_registry.domain_event_registry_event_type_check|CHECK ((event_type ~ '^[a-z_]+\.[a-z_]+\.[a-z_]+$'::text))
+check|core.domain_event_registry.domain_event_registry_owner_domain_check|CHECK ((owner_domain ~ '^D(0[1-9]|1[0-9]|2[0-4])$'::text))
+check|core.domain_event_registry.domain_event_registry_schema_status_check|CHECK ((schema_status = ANY (ARRAY['DRAFT'::text, 'STABLE'::text, 'DEPRECATED'::text])))
+check|core.domain_event_registry.domain_event_registry_version_check|CHECK ((version >= 1))
+check|core.idempotency_keys.idempotency_keys_key_check|CHECK (((length(key) >= 8) AND (length(key) <= 200)))
+check|core.idempotency_keys.idempotency_keys_scope_check|CHECK (((length(scope) >= 1) AND (length(scope) <= 120)))
+check|core.idempotency_keys.idempotency_keys_status_check|CHECK ((status = ANY (ARRAY['IN_PROGRESS'::text, 'COMPLETED'::text])))
+check|core.inbox_messages.inbox_messages_consumer_check|CHECK (((length(consumer) >= 1) AND (length(consumer) <= 120)))
+check|core.outbox_messages.outbox_messages_attempts_check|CHECK ((attempts >= 0))
+check|core.outbox_messages.outbox_messages_event_type_check|CHECK ((event_type ~ '^[a-z_]+\.[a-z_]+\.[a-z_]+$'::text))
+check|core.outbox_messages.outbox_messages_event_version_check|CHECK ((event_version >= 1))
+check|core.sequence_counters.sequence_counters_last_value_check|CHECK ((last_value >= 0))
+check|core.sequence_counters.sequence_counters_series_check|CHECK ((series ~ '^[a-z0-9_.]{1,64}$'::text))
+check|core.tenants.tenants_check|CHECK (((name_ar IS NOT NULL) OR (name_en IS NOT NULL)))
+check|core.tenants.tenants_default_language_check|CHECK ((default_language = ANY (ARRAY['ar'::text, 'en'::text])))
+check|core.tenants.tenants_legal_name_check|CHECK ((length(btrim(legal_name)) > 0))
+check|core.tenants.tenants_reporting_currency_check|CHECK ((reporting_currency ~ '^[A-Z]{3}$'::text))
+check|core.tenants.tenants_slug_check|CHECK ((slug ~ '^[a-z0-9][a-z0-9-]{1,62}$'::text))
+check|core.tenants.tenants_status_check|CHECK ((status = ANY (ARRAY['TRIAL'::text, 'ACTIVE'::text, 'SUSPENDED'::text, 'CLOSED'::text])))
+function|core.current_tenant_id()|secdef=false
+function|core.forbid_mutation()|secdef=false
+function|core.forbid_tenant_change()|secdef=false
+function|core.next_sequence(p_series text)|secdef=false
+function|core.set_tenant(p_tenant uuid)|secdef=false
+function|core.touch_updated_at()|secdef=false
+function|core.uuid_v7()|secdef=false
+function|core.validate_branch()|secdef=false
+grant|core.audit_log|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.audit_log|app_runtime:INSERT,SELECT
+grant|core.audit_log|platform_admin:INSERT,SELECT
+grant|core.branches|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.branches|app_runtime:INSERT,SELECT,UPDATE
+grant|core.branches|platform_admin:INSERT,SELECT,UPDATE
+grant|core.domain_event_registry|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.domain_event_registry|app_relay:SELECT
+grant|core.domain_event_registry|app_runtime:SELECT
+grant|core.domain_event_registry|platform_admin:SELECT
+grant|core.idempotency_keys|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.idempotency_keys|app_runtime:DELETE,INSERT,SELECT,UPDATE
+grant|core.idempotency_keys|platform_admin:SELECT
+grant|core.inbox_messages|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.inbox_messages|app_runtime:INSERT,SELECT
+grant|core.inbox_messages|platform_admin:SELECT
+grant|core.outbox_messages|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.outbox_messages|app_relay:SELECT
+grant|core.outbox_messages|app_runtime:INSERT,SELECT
+grant|core.outbox_messages|platform_admin:SELECT
+grant|core.sequence_counters|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.sequence_counters|app_runtime:INSERT,SELECT,UPDATE
+grant|core.sequence_counters|platform_admin:INSERT,SELECT,UPDATE
+grant|core.tenants|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.tenants|app_runtime:SELECT
+grant|core.tenants|platform_admin:INSERT,SELECT,UPDATE
+policy|core.audit_log.platform_admin_all|ALL roles=platform_admin
+policy|core.audit_log.tenant_isolation|ALL roles=app_runtime
+policy|core.branches.platform_admin_all|ALL roles=platform_admin
+policy|core.branches.tenant_isolation|ALL roles=app_runtime
+policy|core.idempotency_keys.platform_admin_all|ALL roles=platform_admin
+policy|core.idempotency_keys.tenant_isolation|ALL roles=app_runtime
+policy|core.inbox_messages.platform_admin_all|ALL roles=platform_admin
+policy|core.inbox_messages.tenant_isolation|ALL roles=app_runtime
+policy|core.outbox_messages.platform_admin_all|ALL roles=platform_admin
+policy|core.outbox_messages.relay_mark|UPDATE roles=app_relay
+policy|core.outbox_messages.relay_read|SELECT roles=app_relay
+policy|core.outbox_messages.tenant_isolation|ALL roles=app_runtime
+policy|core.sequence_counters.platform_admin_all|ALL roles=platform_admin
+policy|core.sequence_counters.tenant_isolation|ALL roles=app_runtime
+policy|core.tenants.platform_admin_all|ALL roles=platform_admin
+policy|core.tenants.tenant_isolation|SELECT roles=app_runtime
+rls|core.audit_log|enabled=true forced=true
+rls|core.branches|enabled=true forced=true
+rls|core.domain_event_registry|enabled=false forced=false
+rls|core.idempotency_keys|enabled=true forced=true
+rls|core.inbox_messages|enabled=true forced=true
+rls|core.outbox_messages|enabled=true forced=true
+rls|core.sequence_counters|enabled=true forced=true
+rls|core.tenants|enabled=true forced=true
+role|app_migrator|super=false bypassrls=false login=false
+role|app_runtime|super=false bypassrls=false login=false
+role|platform_admin|super=false bypassrls=false login=false
+sequence-or-index|core.domain_event_registry_pkey|CREATE UNIQUE INDEX domain_event_registry_pkey ON core.domain_event_registry USING btree (event_type, version)
+sequence-or-index|core.outbox_pending_idx|CREATE INDEX outbox_pending_idx ON core.outbox_messages USING btree (available_at) WHERE (published_at IS NULL)
+trigger|core.audit_log.audit_log_no_truncate|CREATE TRIGGER audit_log_no_truncate BEFORE TRUNCATE ON core.audit_log FOR EACH STATEMENT EXECUTE FUNCTION core.forbid_mutation()
+trigger|core.audit_log.audit_log_no_update_delete|CREATE TRIGGER audit_log_no_update_delete BEFORE DELETE OR UPDATE ON core.audit_log FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
+trigger|core.branches.branches_tenant_immutable|CREATE TRIGGER branches_tenant_immutable BEFORE UPDATE ON core.branches FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.branches.branches_touch|CREATE TRIGGER branches_touch BEFORE UPDATE ON core.branches FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
+trigger|core.branches.branches_validate|CREATE TRIGGER branches_validate BEFORE INSERT OR UPDATE OF timezone ON core.branches FOR EACH ROW EXECUTE FUNCTION core.validate_branch()
+trigger|core.outbox_messages.outbox_tenant_immutable|CREATE TRIGGER outbox_tenant_immutable BEFORE UPDATE ON core.outbox_messages FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.sequence_counters.sequence_counters_touch|CREATE TRIGGER sequence_counters_touch BEFORE UPDATE ON core.sequence_counters FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
+trigger|core.tenants.tenants_touch|CREATE TRIGGER tenants_touch BEFORE UPDATE ON core.tenants FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()

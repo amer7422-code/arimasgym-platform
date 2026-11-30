@@ -24,7 +24,7 @@ datasource db {
 }
 
 model Tenant {
-  id                String    @id @default(dbgenerated("core.uuid_v7()")) @db.Uuid
+  id                String    @id @default(dbgenerated("uuid_v7()")) @db.Uuid
   slug              String    @unique
   legalName         String    @map("legal_name")
   nameAr            String?   @map("name_ar")
@@ -36,14 +36,19 @@ model Tenant {
   updatedAt         DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6) // maintained by DB trigger
   deletedAt         DateTime? @map("deleted_at") @db.Timestamptz(6)
 
-  branches Branch[]
+  branches        Branch[]
+  sequenceCounters SequenceCounter[]
+  outboxMessages  OutboxMessage[]
+  inboxMessages   InboxMessage[]
+  idempotencyKeys IdempotencyKey[]
+  auditLogs       AuditLog[]
 
   @@map("tenants")
   @@schema("core")
 }
 
 model Branch {
-  id                 String    @id @default(dbgenerated("core.uuid_v7()")) @db.Uuid
+  id                 String    @id @default(dbgenerated("uuid_v7()")) @db.Uuid
   tenantId           String    @map("tenant_id") @db.Uuid
   code               String
   nameAr             String?   @map("name_ar")
@@ -56,7 +61,7 @@ model Branch {
   updatedAt          DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
   deletedAt          DateTime? @map("deleted_at") @db.Timestamptz(6)
 
-  tenant Tenant @relation(fields: [tenantId], references: [id])
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -70,13 +75,15 @@ model SequenceCounter {
   lastValue BigInt   @default(0) @map("last_value")
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
 
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
   @@id([tenantId, series])
   @@map("sequence_counters")
   @@schema("core")
 }
 
 model OutboxMessage {
-  id            String    @id @default(dbgenerated("core.uuid_v7()")) @db.Uuid
+  id            String    @id @default(dbgenerated("uuid_v7()")) @db.Uuid
   tenantId      String    @map("tenant_id") @db.Uuid
   branchId      String?   @map("branch_id") @db.Uuid
   aggregateType String    @map("aggregate_type")
@@ -92,6 +99,8 @@ model OutboxMessage {
   attempts      Int       @default(0)
   lastError     String?   @map("last_error")
 
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
   @@map("outbox_messages")
   @@schema("core")
 }
@@ -101,6 +110,8 @@ model InboxMessage {
   consumer    String
   eventId     String   @map("event_id") @db.Uuid
   processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@id([tenantId, consumer, eventId])
   @@map("inbox_messages")
@@ -116,15 +127,18 @@ model IdempotencyKey {
   responseCode Int?     @map("response_code")
   responseBody Json?    @map("response_body")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  expiresAt    DateTime @default(dbgenerated("now() + interval '48 hours'")) @map("expires_at") @db.Timestamptz(6)
+  expiresAt    DateTime @default(dbgenerated("(now() + '48:00:00'::interval)")) @map("expires_at") @db.Timestamptz(6)
 
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([expiresAt], map: "idempotency_expiry_idx")
   @@id([tenantId, scope, key])
   @@map("idempotency_keys")
   @@schema("core")
 }
 
 model AuditLog {
-  id            String   @id @default(dbgenerated("core.uuid_v7()")) @db.Uuid
+  id            String   @id @default(dbgenerated("uuid_v7()")) @db.Uuid
   tenantId      String   @map("tenant_id") @db.Uuid
   branchId      String?  @map("branch_id") @db.Uuid
   actorType     String   @map("actor_type")
@@ -136,6 +150,9 @@ model AuditLog {
   correlationId String?  @map("correlation_id") @db.Uuid
   occurredAt    DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
 
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([tenantId, occurredAt(sort: Desc)], map: "audit_log_tenant_time_idx")
   @@map("audit_log")
   @@schema("core")
 }
