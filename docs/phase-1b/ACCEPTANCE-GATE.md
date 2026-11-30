@@ -7,7 +7,7 @@
 | Component | Status | Basis |
 |---|---|---|
 | Database baseline (schema, roles, grants, RLS, kernel, audit, numbering) | **Verified on direct PostgreSQL 16.15, at SQL level** | 78 assertions + concurrency run + 2 mutation checks (see 1B-REVIEW-PACK §2) |
-| Connection layer and multi-tenant security as used by the application (Prisma, PgBouncer) | **NOT APPROVED. Pending PG-01..PG-07** | Prisma and PgBouncer have never been run against this schema |
+| Connection layer and multi-tenant security as used by the application (Prisma, PgBouncer) | **NOT APPROVED. Pending PG-01..PG-07** | No Prisma Client query has run against this schema. Prisma was used only for `validate` (6.19.3). PgBouncer carried only the `psql` SQL suite (see Evidence log) |
 
 **Rule.** Final approval of the connection and multi-tenant security layer is withheld until **every** item PG-01..PG-07 below is PASSED with evidence attached. A PARTIAL item counts as pending. A pass on direct PostgreSQL must never be reported as compatibility with Prisma or PgBouncer.
 
