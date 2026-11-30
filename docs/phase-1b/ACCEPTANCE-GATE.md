@@ -95,8 +95,9 @@ Status line unchanged: **PHASE 1B — DATABASE BASELINE VERIFIED / CONNECTION-PO
 |---|---|---|
 | 2026-11-30 | PG-05 option (a): SQL migrations stay the source of truth, Prisma mirrors; verification by `db/migrate.sh` over `DIRECT_URL` plus `prisma migrate diff`. ADR-29. | PG-05 criteria fixed. Status of every item unchanged. |
 
-## Prerequisites before Phase 1C may start (none satisfied yet; explicit authorization also required)
-M-04 branch-crossing membership rights · M-05 initial role catalogue · M-07 member login method · M-10 shared Person identity (lead / member / employee) · M-22 file storage · the GitHub repository that will run CI. U-08 (first tenant's country) is needed before Phase 1D, not 1C. Completing review of this file is not an authorization to start Phase 1C.
+## Prerequisites before Phase 1C may start (explicit authorization also required)
+Open: M-04 branch-crossing membership rights · M-05 initial role catalogue · M-07 member login method · M-10 shared Person identity (lead / member / employee) · M-22 file storage.
+Satisfied: the GitHub repository that runs CI (`amer7422-code/arimasgym-platform`, workflow `db-ci`). U-08 (first tenant's country) is needed before Phase 1D, not 1C. Completing review of this file is not an authorization to start Phase 1C.
 
 ## When the gate can close
 Only when PG-01..PG-07 are all PASSED may the status line change to: **PHASE 1B — VERIFIED (DATABASE BASELINE AND CONNECTION-POOL COMPATIBILITY)**, and R-02 closed. The change needs your explicit approval.
