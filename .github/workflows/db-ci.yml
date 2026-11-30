@@ -74,7 +74,7 @@ jobs:
           npx prisma --version
 
       - name: Wrapper unit tests (mocked client)
-        run: npx tsx --test src/db/tenant-context.test.ts
+        run: npx tsx --test src/db/tenant-context.test.ts src/db/retry.test.ts
 
       - name: Prisma schema validates and client generates
         env:
@@ -88,7 +88,7 @@ jobs:
         run: >-
           npx tsc --noEmit --strict --skipLibCheck --allowImportingTsExtensions
           --target es2022 --module esnext --moduleResolution bundler --types node
-          src/db/tenant-context.ts src/db/prisma-integration.test.ts src/db/prisma-fault.test.ts
+          src/db/tenant-context.ts src/db/retry.ts src/db/prisma-integration.test.ts src/db/prisma-fault.test.ts src/db/prisma-retry.test.ts
 
       - name: Prepare migrated database and test login role (direct)
         run: db/ci/prepare_prisma_db.sh
@@ -102,6 +102,7 @@ jobs:
           DIRECT_URL: postgresql://postgres:postgres@127.0.0.1:5432/gym_prisma?schema=core
         run: |
           npx tsx --test src/db/prisma-integration.test.ts
+          npx tsx --test src/db/prisma-retry.test.ts
           FAULT_SCRIPT=db/ci/fault.sh npx tsx --test src/db/prisma-fault.test.ts
 
       - name: Prisma Client integration tests THROUGH PgBouncer, pool size 1
@@ -116,6 +117,7 @@ jobs:
           db/ci/pgbouncer.sh start 1
           db/ci/pooler_proof.sh identity
           npx tsx --test src/db/prisma-integration.test.ts
+          npx tsx --test src/db/prisma-retry.test.ts
           db/ci/pooler_proof.sh traffic gym_prisma 100
           FAULT_SCRIPT=db/ci/fault.sh npx tsx --test src/db/prisma-fault.test.ts
           db/ci/pgbouncer.sh stop
@@ -132,6 +134,7 @@ jobs:
           db/ci/pgbouncer.sh start 2
           db/ci/pooler_proof.sh identity
           npx tsx --test src/db/prisma-integration.test.ts
+          npx tsx --test src/db/prisma-retry.test.ts
           db/ci/pooler_proof.sh traffic gym_prisma 100
           FAULT_SCRIPT=db/ci/fault.sh npx tsx --test src/db/prisma-fault.test.ts
           db/ci/pgbouncer.sh stop
