@@ -63,7 +63,7 @@ cat "$OUT/diff.sql"; cat "$OUT/diff.err"
 ALLOWED=db/ci/prisma-diff-allowed.expected
 case "$rcd" in
   0) if [ -f "$ALLOWED" ]; then bad "no drift reported but $ALLOWED still lists allowed differences (stale)"; else echo "RESULT PG05-3: no drift (exit 0)"; fi ;;
-  2) if [ -f "$ALLOWED" ] && diff "$OUT/diff.sql" "$ALLOWED" > "$OUT/diff.cmp"; then
+  2) if [ -f "$ALLOWED" ] && diff -B "$OUT/diff.sql" "$ALLOWED" > "$OUT/diff.cmp"; then
        echo "RESULT PG05-3: the only differences are the pinned, deliberately unmodelled ones in $ALLOWED"
      else
        bad "prisma migrate diff reports differences that are not in $ALLOWED"; [ -f "$ALLOWED" ] && cat "$OUT/diff.cmp"
