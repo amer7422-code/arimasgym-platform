@@ -91,7 +91,7 @@ while IFS= read -r key; do
   if [ "$ids" = "UNCOVERED" ]; then uncovered=$((uncovered+1)); echo "UNCOVERED: $key"; continue; fi
   ok=1
   for id in ${ids//,/ }; do
-    grep -rqE "'$id[ :]" db/tests || { bad "coverage map names test $id for $key but no such test exists in db/tests"; ok=0; }
+    grep -rqE "[' ]$id[ :]" db/tests || { bad "coverage map names test $id for $key but no such test exists in db/tests"; ok=0; }
   done
   [ "$ok" -eq 1 ] && covered=$((covered+1))
 done < "$OUT/keys.txt"
