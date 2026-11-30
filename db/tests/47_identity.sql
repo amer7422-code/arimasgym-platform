@@ -155,6 +155,25 @@ BEGIN; SET LOCAL ROLE app_runtime; SELECT core.set_tenant(:'A');
 SELECT tt.assert((SELECT status FROM core.rotate_refresh_token(sha256('A-staff-old'), sha256('A-staff-new'), now() + interval '1 hour')) = 'EXPIRED', 'ID-11m an expired token is refused');
 COMMIT;
 
+-- ---- ID-15/ID-16 trigger behaviour on every identity table (superuser, so RLS and grants do not mask the trigger)
+DO $$
+DECLARE t text; got text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['users','user_credentials','mobile_devices','sessions','mfa_factors'] LOOP
+    EXECUTE format($f$UPDATE core.%I SET updated_at = '2000-01-01'$f$, t);
+    EXECUTE format($f$SELECT bool_and(updated_at > '2001-01-01') FROM core.%I$f$, t) INTO got;
+    PERFORM tt.assert(got = 'true', 'ID-15 ' || t || '_touch overwrites updated_at on UPDATE');
+  END LOOP;
+  FOREACH t IN ARRAY ARRAY['users','user_credentials','mobile_devices','sessions','refresh_tokens','mfa_factors'] LOOP
+    BEGIN
+      EXECUTE format($f$UPDATE core.%I SET tenant_id = '00000000-0000-7000-8000-00000000000b'$f$, t);
+      got := 'no error';
+    EXCEPTION WHEN OTHERS THEN got := SQLSTATE;
+    END;
+    PERFORM tt.assert(got = '23000', 'ID-16 ' || t || '_tenant_immutable refuses a tenant change (trigger SQLSTATE 23000, got ' || got || ')');
+  END LOOP;
+END $$;
+
 -- ---- ID-12 object-level coverage for the inventory (trigger, function, grant, rls names are mapped to these ids)
 SELECT tt.assert((SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
                    WHERE n.nspname = 'core' AND NOT t.tgisinternal AND c.relname IN ('users','user_credentials','mobile_devices','sessions','refresh_tokens','mfa_factors')) = 11,

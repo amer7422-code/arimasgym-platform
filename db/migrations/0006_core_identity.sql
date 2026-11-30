@@ -21,8 +21,7 @@ CREATE TABLE core.users (
   UNIQUE (tenant_id, id, principal_type),
   CONSTRAINT users_principal_type_check CHECK (principal_type IN ('STAFF','MEMBER')),
   CONSTRAINT users_status_check CHECK (status IN ('INVITED','ACTIVE','LOCKED','DISABLED')),
-  CONSTRAINT users_contact_check CHECK (
-    CASE principal_type WHEN 'STAFF' THEN email IS NOT NULL WHEN 'MEMBER' THEN phone_e164 IS NOT NULL ELSE true END),
+  CONSTRAINT users_contact_check CHECK ((principal_type <> 'STAFF' OR email IS NOT NULL) AND (principal_type <> 'MEMBER' OR phone_e164 IS NOT NULL)),
   CONSTRAINT users_email_check CHECK (email IS NULL OR (email = lower(email) AND email ~ '^[^@[:space:]]+@[^@[:space:]]+$')),
   CONSTRAINT users_phone_check CHECK (phone_e164 IS NULL OR phone_e164 ~ '^\+[1-9][0-9]{7,14}$')
 );

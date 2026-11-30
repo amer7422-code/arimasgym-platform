@@ -3,3 +3,6 @@ ALTER TABLE "audit_log" DROP CONSTRAINT "audit_log_tenant_id_branch_id_fkey";
 
 -- DropForeignKey
 ALTER TABLE "outbox_messages" DROP CONSTRAINT "outbox_messages_tenant_id_branch_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "sessions" DROP CONSTRAINT "sessions_tenant_id_device_id_fkey";
