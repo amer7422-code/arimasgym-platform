@@ -191,7 +191,7 @@ model User {
   deletedAt     DateTime? @map("deleted_at") @db.Timestamptz(6)
 
   tenant        Tenant          @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  credential    UserCredential?
+  credentials   UserCredential[]
   mobileDevices MobileDevice[]
   sessions      Session[]
   mfaFactors    MfaFactor[]
