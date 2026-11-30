@@ -1,6 +1,6 @@
 # ADR-29: Migration mechanism and schema-consistency verification
 
-Status: ACCEPTED (decision of the project owner, 2026-11-30). Implementation of the checks: PENDING (gate item PG-05).
+Status: ACCEPTED (decision of the project owner, 2026-11-30). Implementation of the checks: DONE in CI as `db/ci/pg05_checks.sh` (run 46526276738); results and open points are in ACCEPTANCE-GATE.md under PG-05.
 Relates to: ADR-28 (Prisma mirrors, never migrates), R-04 (Prisma/SQL drift), gate item PG-05.
 
 ## Context
@@ -28,4 +28,4 @@ RLS policies, triggers, CHECK constraints, grants and roles cannot be expressed 
 Changing to Prisma-owned migrations would force RLS, triggers, grants and CHECKs into hand-edited migration files that Prisma regenerates around, and would put the security layer under a tool that cannot verify it.
 
 ## Not claimed
-No Prisma or PgBouncer command has been run against this schema. This ADR records a decision and criteria, not a result.
+This ADR records a decision and criteria. Results are in ACCEPTANCE-GATE.md (PG-05); acceptance by the project owner is pending.

@@ -7,7 +7,7 @@
 | Component | Status | Basis |
 |---|---|---|
 | Database baseline (schema, roles, grants, RLS, kernel, audit, numbering) | **Verified on direct PostgreSQL 16.15, at SQL level** | 78 assertions + concurrency run + 2 mutation checks (see 1B-REVIEW-PACK §2) |
-| Connection layer and multi-tenant security as used by the application (Prisma, PgBouncer) | **NOT APPROVED.** Evidence submitted for PG-01..PG-04 (CI, owner acceptance pending). PG-05 not run. PG-06 and PG-07 partial | Real Prisma Client 6.19.3 against PostgreSQL 16.16, direct and through PgBouncer 1.22.0 (transaction pooling, server pool 1 and 2). See "Evidence log (runs 2-4)" and the items below |
+| Connection layer and multi-tenant security as used by the application (Prisma, PgBouncer) | **NOT APPROVED.** Evidence submitted for PG-01..PG-05 (CI, owner acceptance pending; PG-05 has two open points). PG-06 and PG-07 partial | Real Prisma Client 6.19.3 against PostgreSQL 16.16, direct and through PgBouncer 1.22.0 (transaction pooling, server pool 1 and 2). See "Evidence log (runs 2-4)" and the items below |
 
 **Rule.** Final approval of the connection and multi-tenant security layer is withheld until **every** item PG-01..PG-07 below is PASSED with evidence attached. A PARTIAL item counts as pending. A pass on direct PostgreSQL must never be reported as compatibility with Prisma or PgBouncer.
 
@@ -49,7 +49,15 @@ The same tests wrote the evidence and were written by the same party that wrote 
 - Caveat: tenants are 4 small fixtures; no long-running soak test; no test with a different Prisma client instance per request.
 - Evidence: run 46521414608 log (`# stress iterations=1200 tenants=4 ... leaks=0 own_rows_missing=0`).
 
-### PG-05 Migration mechanism and schema consistency: PENDING
+### PG-05 Migration mechanism and schema consistency: EVIDENCE SUBMITTED (acceptance pending), with two open points
+- Result (run 46526276738, commit 6374361, PostgreSQL 16.16, Prisma 6.19.3; script `db/ci/pg05_checks.sh`, summary line `PG05 summary: PASS`):
+  1. **Done.** `db/migrate.sh` on an empty database over the direct connection applied 5 of 5 files; the re-run skipped 5 of 5 and the schema dump (`pg_dump -s`, without its random `\restrict` token lines) was identical.
+  2. **Not as the criterion was worded.** The same migrations run through PgBouncer (transaction mode, pool 1) were **accepted**, not refused, and gave a schema identical to the direct run. So the evidence does **not** show that pooled migration fails; it shows it worked in this configuration (plain auth, one client, no concurrent sessions). Direct-only remains the **policy** (ADR-29), recorded here as a policy and not as a technical limit. Decision for you: keep it as policy, or add a test that makes the pooled path fail.
+  3. **Done, with 2 pinned exceptions.** The first run reported real drift between `prisma/schema.prisma` and the database (default expressions written differently from how PostgreSQL stores them, 7 tenant foreign keys and 2 indexes missing from the mirror, wrong referential actions). The mirror was corrected (`uuid_v7()` and `(now() + '48:00:00'::interval)` defaults, tenant relations with `NoAction`, the two indexes); `prisma generate`, type checks and all Prisma integration tests still pass. What remains is exactly two statements: the composite foreign keys `(tenant_id, branch_id)` on `audit_log` and `outbox_messages`, which Prisma cannot model because `branch_id` is optional while `tenant_id` is required. They are pinned in `db/ci/prisma-diff-allowed.expected`; any other difference, or the disappearance of these, fails CI.
+  4. **Done except one object.** The inventory of objects Prisma cannot model (97 lines: 26 CHECKs, 8 functions, 8 triggers, 16 policies, 8 RLS flags, 26 grant lines, 3 roles, 2 indexes; the pinned file `db/ci/unmodelled-objects.expected` is the authority) is compared with a pinned list on every run. 96 of 97 are mapped to named SQL tests in `db/ci/unmodelled-coverage.map`; the script fails if a mapped test id does not exist. New tests: `45_check_constraints.sql` (each CHECK is violated on purpose and the error must carry that exact constraint name) and `46_platform_admin_and_remaining.sql`. The SQL suite is now **123 assertions** (was 78), passing direct and through the pooler at pool 1 and 2. **Uncovered:** `outbox_pending_idx` (a partial performance index; its definition is pinned, but no behavioural test exists).
+  5. **Done.** Shadow database: none is needed for the form used (`prisma migrate diff --from-url <database> --to-schema-datamodel prisma/schema.prisma`); the role needs no CREATE DATABASE right.
+- Caveats: which test covers which object is my mapping; CI checks that the test exists, not that the mapping is semantically right, so it needs your review. `prisma db pull` and diff against a migrations directory were not used. The diff compares one schema (`core`) and one Prisma version.
+- Effect on R-04: criteria 3 and 4 have now run, so R-04 can be reviewed; it stays **open** until you decide (instruction: nothing closes without your acceptance).
 - **Decision taken (2026-11-30, project owner): option (a).** SQL files stay the source of truth; Prisma stays a mirror (ADR-28, ADR-29). PG-05 tests the migration mechanism and schema consistency. It does **not** require Prisma to execute migrations.
 - Pass criteria:
   1. `db/migrate.sh` applies all migrations to an empty database over `DIRECT_URL` and is idempotent on re-run.
@@ -119,7 +127,7 @@ Versions in the log: PostgreSQL server 16.16 (Debian image `postgres:16`, servic
 
 ## Open risks tied to this gate
 - **R-02** (PgBouncer breaks tenant context): evidence submitted for the tenant-context part (PG-02, PG-03, PG-04). Stays **open** until PG-07 is complete (commit-time network drop, error-mapping policy) and you accept PG-02..PG-04.
-- **R-04** (Prisma/SQL drift): **open**. PG-05 criteria 1-5 have not been run (the CI uses `migrate.sh` to build the test databases, but idempotent re-run, pooled-URL refusal, `prisma migrate diff` and the unmodelled-object list are not done).
+- **R-04** (Prisma/SQL drift): **open**. PG-05 criteria 1-5 have run (run 46526276738): drift was found and corrected in the mirror, 2 composite foreign keys remain pinned as unmodelled, 96 of 97 unmodelled objects map to named tests. Closing R-04 needs your decision.
 - **R-05 (new)** Retry and error-mapping policy for deadlocks, serialization failures and lost connections is undefined (O-1, O-2). Needed before any business module relies on `withTenant`.
 - The 3,200-transaction numbering run now also covers the pooler at pool 1 and 2 (SQL level). Application-level numbering through Prisma was tested with 100 callers.
 
@@ -127,6 +135,7 @@ Versions in the log: PostgreSQL server 16.16 (Debian image `postgres:16`, servic
 | Date | Decision | Effect |
 |---|---|---|
 | 2026-11-30 | PG-05 option (a): SQL migrations stay the source of truth, Prisma mirrors; verification by `db/migrate.sh` over `DIRECT_URL` plus `prisma migrate diff`. ADR-29. | PG-05 criteria fixed. Status of every item unchanged. |
+| 2026-12-01 | PG-05 checks added to CI (`db/ci/pg05_checks.sh`); Prisma mirror corrected after the first diff; SQL suite grew from 78 to 123 assertions. | PG-05: evidence submitted, two open points (pooled migration was not refused; `outbox_pending_idx` uncovered). Status line unchanged. |
 | 2026-11-30 | CI pins PgBouncer by package (`1.22.0` on `ubuntu-24.04`) and fails if the version differs; the base pipeline success is not read as closure of the gate (your instruction). | Evidence for PG-01..PG-04 submitted; PG-05..PG-07 not closed; status line unchanged. |
 
 ## Prerequisites before Phase 1C may start (explicit authorization also required)

@@ -36,3 +36,8 @@ Decisions and instructions that must survive across sessions. Newest last.
 - **Unchanged:** status line PHASE 1B — DATABASE BASELINE VERIFIED / CONNECTION-POOL COMPATIBILITY PENDING. R-02 and R-04 open. New R-05 (retry and error-mapping policy undefined).
 - Findings worth your attention: Prisma 6.19.3 reports a deadlock as an unknown-request error without a code (not P2034); plain queries on a direct connection needed about 14 s to recover after a PostgreSQL restart (cause not investigated); the evidence is for PgBouncer 1.22.0 with plain auth, no TLS, Prisma 6.19.3 only.
 - Phase 1C is **not started**. Preparing its requirements document is allowed; starting its execution still needs an explicit "Proceed to Phase 1C".
+
+## 2026-12-01 — PG-05 checks run in CI (run 46526276738)
+- Done after your instruction to move to the next step (Phase 1C not started): `db/ci/pg05_checks.sh` covers ADR-29 criteria a-e. Migrations apply and re-run idempotently over the direct connection; `prisma migrate diff` found real drift in the Prisma mirror, which was corrected; two composite foreign keys stay pinned as unmodelled; 97 unmodelled objects are pinned and 96 map to named SQL tests (SQL suite 78 -> 123 assertions).
+- **Open points for you:** (1) migrations through PgBouncer were accepted, not refused: direct-only stays a policy, not a proven technical limit; (2) `outbox_pending_idx` has no behavioural test; (3) the object-to-test mapping is mine and needs your review.
+- **Unchanged:** status line PHASE 1B — DATABASE BASELINE VERIFIED / CONNECTION-POOL COMPATIBILITY PENDING; R-02 and R-04 open; PG-06 and PG-07 partial.
