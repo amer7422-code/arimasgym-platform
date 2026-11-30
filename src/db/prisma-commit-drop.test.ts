@@ -50,8 +50,9 @@ function startProxy(targetHost: string, targetPort: number) {
     upstream.on('error', () => kill());
     client.on('close', () => upstream.destroy());
     upstream.on('close', () => client.destroy());
-    client.on('data', (chunk) => {
-      if (armed && chunk.includes(Buffer.from('COMMIT\0'))) {
+    client.on('data', (raw: Buffer | string) => {
+      const chunk = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
+      if (armed && chunk.indexOf('COMMIT\0') !== -1) {
         const mode = armed;
         armed = null;
         fired++;
@@ -60,9 +61,9 @@ function startProxy(targetHost: string, targetPort: number) {
       }
       upstream.write(chunk);
     });
-    upstream.on('data', (chunk) => {
+    upstream.on('data', (raw: Buffer | string) => {
       if (swallowServerReply) return kill(); // the server has answered COMMIT: drop that answer and the connection
-      client.write(chunk);
+      client.write(raw);
     });
   });
   return new Promise<{ port: number; arm: (m: Exclude<Armed, null>) => void; fired: () => number; close: () => Promise<void> }>((resolve) => {
