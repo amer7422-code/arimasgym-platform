@@ -109,7 +109,7 @@ async function faultInTransaction(t: { diagnostic: (m: string) => void }, label:
   const rec = await recover(() => tenantSetting());
   const adminRec = await recover(() => admin.branch.count({ where: { tenantId, code } }));
   const afterOk = await recover(() => withTenant(app, tenantId, (tx) => tx.branch.count()));
-  t.diagnostic(`${label}: in-flight error: ${err}; app recovered after ${rec.attempts} failed attempts / ${rec.ms} ms (last error: ${rec.lastError || 'none'}); admin recovered after ${adminRec.attempts} failed attempts; tenant setting on the new connection: ${JSON.stringify(rec.value)}; rows from the interrupted transaction: ${adminRec.value}`);
+  t.diagnostic(`${label}: in-flight error: ${err}; app recovered after ${rec.attempts} failed attempts / ${rec.ms} ms (last error: ${rec.lastError || 'none'}); admin client recovered after ${adminRec.attempts} failed attempts / ${adminRec.ms} ms (last error: ${adminRec.lastError || 'none'}); tenant setting on the new connection: ${JSON.stringify(rec.value)}; rows from the interrupted transaction: ${adminRec.value}`);
   assert.equal(adminRec.value, 0, 'the interrupted transaction committed nothing');
   assert.ok(emptyish(rec.value), 'a new connection starts with no tenant context');
   assert.ok(afterOk.value >= 1, 'the same PrismaClient works again without restarting the app');
