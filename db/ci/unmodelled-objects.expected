@@ -13,21 +13,42 @@ check|core.idempotency_keys.idempotency_keys_key_check|CHECK (((length(key) >= 8
 check|core.idempotency_keys.idempotency_keys_scope_check|CHECK (((length(scope) >= 1) AND (length(scope) <= 120)))
 check|core.idempotency_keys.idempotency_keys_status_check|CHECK ((status = ANY (ARRAY['IN_PROGRESS'::text, 'COMPLETED'::text])))
 check|core.inbox_messages.inbox_messages_consumer_check|CHECK (((length(consumer) >= 1) AND (length(consumer) <= 120)))
+check|core.mfa_factors.mfa_factors_counter_check|CHECK (((last_used_counter IS NULL) OR (last_used_counter >= 0)))
+check|core.mfa_factors.mfa_factors_kind_check|CHECK ((kind = 'TOTP'::text))
+check|core.mfa_factors.mfa_factors_principal_check|CHECK ((principal_type = 'STAFF'::text))
+check|core.mobile_devices.mobile_devices_platform_check|CHECK ((platform = ANY (ARRAY['ANDROID'::text, 'IOS'::text])))
+check|core.mobile_devices.mobile_devices_principal_check|CHECK ((principal_type = 'MEMBER'::text))
+check|core.mobile_devices.mobile_devices_public_key_check|CHECK ((octet_length(public_key) = 32))
 check|core.outbox_messages.outbox_messages_attempts_check|CHECK ((attempts >= 0))
 check|core.outbox_messages.outbox_messages_event_type_check|CHECK ((event_type ~ '^[a-z_]+\.[a-z_]+\.[a-z_]+$'::text))
 check|core.outbox_messages.outbox_messages_event_version_check|CHECK ((event_version >= 1))
+check|core.refresh_tokens.refresh_tokens_hash_check|CHECK ((octet_length(token_hash) = 32))
 check|core.sequence_counters.sequence_counters_last_value_check|CHECK ((last_value >= 0))
 check|core.sequence_counters.sequence_counters_series_check|CHECK ((series ~ '^[a-z0-9_.]{1,64}$'::text))
+check|core.sessions.sessions_device_member_check|CHECK (((principal_type = 'MEMBER'::text) = (device_id IS NOT NULL)))
+check|core.sessions.sessions_principal_type_check|CHECK ((principal_type = ANY (ARRAY['STAFF'::text, 'MEMBER'::text])))
+check|core.sessions.sessions_revoked_check|CHECK (((revoked_at IS NULL) = (revoked_reason IS NULL)))
+check|core.sessions.sessions_revoked_reason_check|CHECK (((revoked_reason IS NULL) OR (revoked_reason = ANY (ARRAY['LOGOUT'::text, 'REUSE_DETECTED'::text, 'ADMIN'::text, 'PASSWORD_CHANGE'::text, 'DEVICE_REVOKED'::text]))))
 check|core.tenants.tenants_check|CHECK (((name_ar IS NOT NULL) OR (name_en IS NOT NULL)))
 check|core.tenants.tenants_default_language_check|CHECK ((default_language = ANY (ARRAY['ar'::text, 'en'::text])))
 check|core.tenants.tenants_legal_name_check|CHECK ((length(btrim(legal_name)) > 0))
 check|core.tenants.tenants_reporting_currency_check|CHECK ((reporting_currency ~ '^[A-Z]{3}$'::text))
 check|core.tenants.tenants_slug_check|CHECK ((slug ~ '^[a-z0-9][a-z0-9-]{1,62}$'::text))
 check|core.tenants.tenants_status_check|CHECK ((status = ANY (ARRAY['TRIAL'::text, 'ACTIVE'::text, 'SUSPENDED'::text, 'CLOSED'::text])))
+check|core.user_credentials.user_credentials_algorithm_check|CHECK ((algorithm = ANY (ARRAY['argon2id'::text, 'scrypt'::text])))
+check|core.user_credentials.user_credentials_failed_attempts_check|CHECK ((failed_attempts >= 0))
+check|core.user_credentials.user_credentials_hash_check|CHECK ((length(password_hash) >= 20))
+check|core.user_credentials.user_credentials_principal_check|CHECK ((principal_type = 'STAFF'::text))
+check|core.users.users_contact_check|CHECK ((((principal_type <> 'STAFF'::text) OR (email IS NOT NULL)) AND ((principal_type <> 'MEMBER'::text) OR (phone_e164 IS NOT NULL))))
+check|core.users.users_email_check|CHECK (((email IS NULL) OR ((email = lower(email)) AND (email ~ '^[^@[:space:]]+@[^@[:space:]]+$'::text))))
+check|core.users.users_phone_check|CHECK (((phone_e164 IS NULL) OR (phone_e164 ~ '^\+[1-9][0-9]{7,14}$'::text)))
+check|core.users.users_principal_type_check|CHECK ((principal_type = ANY (ARRAY['STAFF'::text, 'MEMBER'::text])))
+check|core.users.users_status_check|CHECK ((status = ANY (ARRAY['INVITED'::text, 'ACTIVE'::text, 'LOCKED'::text, 'DISABLED'::text])))
 function|core.current_tenant_id()|secdef=false
 function|core.forbid_mutation()|secdef=false
 function|core.forbid_tenant_change()|secdef=false
 function|core.next_sequence(p_series text)|secdef=false
+function|core.rotate_refresh_token(p_old_hash bytea, p_new_hash bytea, p_new_expires timestamp with time zone)|secdef=false
 function|core.set_tenant(p_tenant uuid)|secdef=false
 function|core.touch_updated_at()|secdef=false
 function|core.uuid_v7()|secdef=false
@@ -48,16 +69,30 @@ grant|core.idempotency_keys|platform_admin:SELECT
 grant|core.inbox_messages|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.inbox_messages|app_runtime:INSERT,SELECT
 grant|core.inbox_messages|platform_admin:SELECT
+grant|core.mfa_factors|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.mfa_factors|app_runtime:INSERT,SELECT,UPDATE
+grant|core.mobile_devices|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.mobile_devices|app_runtime:INSERT,SELECT,UPDATE
 grant|core.outbox_messages|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.outbox_messages|app_relay:SELECT
 grant|core.outbox_messages|app_runtime:INSERT,SELECT
 grant|core.outbox_messages|platform_admin:SELECT
+grant|core.refresh_tokens|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.refresh_tokens|app_runtime:INSERT,SELECT
 grant|core.sequence_counters|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.sequence_counters|app_runtime:INSERT,SELECT,UPDATE
 grant|core.sequence_counters|platform_admin:INSERT,SELECT,UPDATE
+grant|core.sessions|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.sessions|app_runtime:INSERT,SELECT,UPDATE
+grant|core.sessions|platform_admin:SELECT
 grant|core.tenants|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.tenants|app_runtime:SELECT
 grant|core.tenants|platform_admin:INSERT,SELECT,UPDATE
+grant|core.user_credentials|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.user_credentials|app_runtime:INSERT,SELECT,UPDATE
+grant|core.users|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.users|app_runtime:INSERT,SELECT,UPDATE
+grant|core.users|platform_admin:SELECT
 policy|core.audit_log.platform_admin_all|ALL roles=platform_admin
 policy|core.audit_log.tenant_isolation|ALL roles=app_runtime
 policy|core.branches.platform_admin_all|ALL roles=platform_admin
@@ -66,32 +101,60 @@ policy|core.idempotency_keys.platform_admin_all|ALL roles=platform_admin
 policy|core.idempotency_keys.tenant_isolation|ALL roles=app_runtime
 policy|core.inbox_messages.platform_admin_all|ALL roles=platform_admin
 policy|core.inbox_messages.tenant_isolation|ALL roles=app_runtime
+policy|core.mfa_factors.tenant_isolation|ALL roles=app_runtime
+policy|core.mobile_devices.tenant_isolation|ALL roles=app_runtime
 policy|core.outbox_messages.platform_admin_all|ALL roles=platform_admin
 policy|core.outbox_messages.relay_mark|UPDATE roles=app_relay
 policy|core.outbox_messages.relay_read|SELECT roles=app_relay
 policy|core.outbox_messages.tenant_isolation|ALL roles=app_runtime
+policy|core.refresh_tokens.tenant_isolation|ALL roles=app_runtime
 policy|core.sequence_counters.platform_admin_all|ALL roles=platform_admin
 policy|core.sequence_counters.tenant_isolation|ALL roles=app_runtime
+policy|core.sessions.platform_admin_read|SELECT roles=platform_admin
+policy|core.sessions.tenant_isolation|ALL roles=app_runtime
 policy|core.tenants.platform_admin_all|ALL roles=platform_admin
 policy|core.tenants.tenant_isolation|SELECT roles=app_runtime
+policy|core.user_credentials.tenant_isolation|ALL roles=app_runtime
+policy|core.users.platform_admin_read|SELECT roles=platform_admin
+policy|core.users.tenant_isolation|ALL roles=app_runtime
 rls|core.audit_log|enabled=true forced=true
 rls|core.branches|enabled=true forced=true
 rls|core.domain_event_registry|enabled=false forced=false
 rls|core.idempotency_keys|enabled=true forced=true
 rls|core.inbox_messages|enabled=true forced=true
+rls|core.mfa_factors|enabled=true forced=true
+rls|core.mobile_devices|enabled=true forced=true
 rls|core.outbox_messages|enabled=true forced=true
+rls|core.refresh_tokens|enabled=true forced=true
 rls|core.sequence_counters|enabled=true forced=true
+rls|core.sessions|enabled=true forced=true
 rls|core.tenants|enabled=true forced=true
+rls|core.user_credentials|enabled=true forced=true
+rls|core.users|enabled=true forced=true
 role|app_migrator|super=false bypassrls=false login=false
 role|app_runtime|super=false bypassrls=false login=false
 role|platform_admin|super=false bypassrls=false login=false
 sequence-or-index|core.domain_event_registry_pkey|CREATE UNIQUE INDEX domain_event_registry_pkey ON core.domain_event_registry USING btree (event_type, version)
+sequence-or-index|core.mfa_one_confirmed_idx|CREATE UNIQUE INDEX mfa_one_confirmed_idx ON core.mfa_factors USING btree (tenant_id, user_id) WHERE (confirmed_at IS NOT NULL)
 sequence-or-index|core.outbox_pending_idx|CREATE INDEX outbox_pending_idx ON core.outbox_messages USING btree (available_at) WHERE (published_at IS NULL)
+sequence-or-index|core.users_tenant_email_uq|CREATE UNIQUE INDEX users_tenant_email_uq ON core.users USING btree (tenant_id, email) WHERE (email IS NOT NULL)
+sequence-or-index|core.users_tenant_phone_uq|CREATE UNIQUE INDEX users_tenant_phone_uq ON core.users USING btree (tenant_id, phone_e164) WHERE (phone_e164 IS NOT NULL)
 trigger|core.audit_log.audit_log_no_truncate|CREATE TRIGGER audit_log_no_truncate BEFORE TRUNCATE ON core.audit_log FOR EACH STATEMENT EXECUTE FUNCTION core.forbid_mutation()
 trigger|core.audit_log.audit_log_no_update_delete|CREATE TRIGGER audit_log_no_update_delete BEFORE DELETE OR UPDATE ON core.audit_log FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
 trigger|core.branches.branches_tenant_immutable|CREATE TRIGGER branches_tenant_immutable BEFORE UPDATE ON core.branches FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.branches.branches_touch|CREATE TRIGGER branches_touch BEFORE UPDATE ON core.branches FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.branches.branches_validate|CREATE TRIGGER branches_validate BEFORE INSERT OR UPDATE OF timezone ON core.branches FOR EACH ROW EXECUTE FUNCTION core.validate_branch()
+trigger|core.mfa_factors.mfa_factors_tenant_immutable|CREATE TRIGGER mfa_factors_tenant_immutable BEFORE UPDATE ON core.mfa_factors FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.mfa_factors.mfa_factors_touch|CREATE TRIGGER mfa_factors_touch BEFORE UPDATE ON core.mfa_factors FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
+trigger|core.mobile_devices.mobile_devices_tenant_immutable|CREATE TRIGGER mobile_devices_tenant_immutable BEFORE UPDATE ON core.mobile_devices FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.mobile_devices.mobile_devices_touch|CREATE TRIGGER mobile_devices_touch BEFORE UPDATE ON core.mobile_devices FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.outbox_messages.outbox_tenant_immutable|CREATE TRIGGER outbox_tenant_immutable BEFORE UPDATE ON core.outbox_messages FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.refresh_tokens.refresh_tokens_tenant_immutable|CREATE TRIGGER refresh_tokens_tenant_immutable BEFORE UPDATE ON core.refresh_tokens FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.sequence_counters.sequence_counters_touch|CREATE TRIGGER sequence_counters_touch BEFORE UPDATE ON core.sequence_counters FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
+trigger|core.sessions.sessions_tenant_immutable|CREATE TRIGGER sessions_tenant_immutable BEFORE UPDATE ON core.sessions FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.sessions.sessions_touch|CREATE TRIGGER sessions_touch BEFORE UPDATE ON core.sessions FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.tenants.tenants_touch|CREATE TRIGGER tenants_touch BEFORE UPDATE ON core.tenants FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
+trigger|core.user_credentials.user_credentials_tenant_immutable|CREATE TRIGGER user_credentials_tenant_immutable BEFORE UPDATE ON core.user_credentials FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.user_credentials.user_credentials_touch|CREATE TRIGGER user_credentials_touch BEFORE UPDATE ON core.user_credentials FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
+trigger|core.users.users_tenant_immutable|CREATE TRIGGER users_tenant_immutable BEFORE UPDATE ON core.users FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.users.users_touch|CREATE TRIGGER users_touch BEFORE UPDATE ON core.users FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
