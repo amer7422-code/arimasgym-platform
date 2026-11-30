@@ -29,3 +29,10 @@ Decisions and instructions that must survive across sessions. Newest last.
 ## 2026-11-30 — Earlier decisions of this date
 - Phase 1A delivered; recommendations U-01..U-14 accepted except U-08 (first tenant's country, still open, blocks Phase 1D).
 - Phase 1B baseline built; executed on PostgreSQL 16.15 only (78 SQL assertions, concurrency run, 2 mutation checks, 4 wrapper unit tests). Prisma and PgBouncer not yet run.
+
+## 2026-11-30 — Connection-layer evidence for the acceptance gate (CI runs 46519698497, 46520803317, 46521414608)
+- Done in your order: PgBouncer pinned (1.22.0, version asserted in CI) and its identity, config and traffic printed; routing through port 6432 proven with `SHOW STATS`; SQL suite and Prisma tests run at server pool size 1 and 2; Prisma Client integration tests (direct, then through the pooler) including interactive transactions, RLS, tenant context, a 1,200-transaction 4-tenant leak stress, rollback residue, batch transactions, interactive-transaction timeout, a real deadlock; the `got packet 'E'` warning reproduced and explained (see gate O-3); fault injection (PgBouncer PAUSE/RESUME and kill -9, PostgreSQL restart, backend termination) with results in the CI log.
+- **Evidence submitted, owner acceptance pending:** PG-01, PG-02, PG-03, PG-04. **Partial:** PG-06 (retry policy undefined), PG-07 (commit-time network drop, error-mapping policy). **Not run:** PG-05 criteria 1-5.
+- **Unchanged:** status line PHASE 1B — DATABASE BASELINE VERIFIED / CONNECTION-POOL COMPATIBILITY PENDING. R-02 and R-04 open. New R-05 (retry and error-mapping policy undefined).
+- Findings worth your attention: Prisma 6.19.3 reports a deadlock as an unknown-request error without a code (not P2034); plain queries on a direct connection needed about 14 s to recover after a PostgreSQL restart (cause not investigated); the evidence is for PgBouncer 1.22.0 with plain auth, no TLS, Prisma 6.19.3 only.
+- Phase 1C is **not started**. Preparing its requirements document is allowed; starting its execution still needs an explicit "Proceed to Phase 1C".

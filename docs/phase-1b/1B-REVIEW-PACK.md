@@ -79,12 +79,12 @@ Seven separate verification items, PG-01..PG-07, cover: Prisma on direct Postgre
 
 | Item | Status |
 |---|---|
-| PG-01 Prisma on direct PostgreSQL | PENDING |
-| PG-02 Prisma through PgBouncer (transaction pooling) | PENDING |
-| PG-03 Isolation with transaction-local settings | PARTIAL (SQL level, direct PostgreSQL only) |
-| PG-04 No leakage on reused connections | PARTIAL (one reused connection, direct PostgreSQL only) |
+| PG-01 Prisma on direct PostgreSQL | EVIDENCE SUBMITTED, owner acceptance pending (CI run 46521414608) |
+| PG-02 Prisma through PgBouncer (transaction pooling) | EVIDENCE SUBMITTED, owner acceptance pending (PgBouncer 1.22.0, pool 1 and 2) |
+| PG-03 Isolation with transaction-local settings | EVIDENCE SUBMITTED, owner acceptance pending (Prisma direct and pooled, autocommit negative test, static check) |
+| PG-04 No leakage on reused connections | EVIDENCE SUBMITTED, owner acceptance pending (1,200 transactions, 4 tenants, 0 leaks) |
 | PG-05 Migration mechanism and schema consistency | PENDING (decision taken: option a, ADR-29; checks not yet run) |
-| PG-06 Concurrency, transactions, rollback | PARTIAL (SQL level, direct PostgreSQL only) |
-| PG-07 Connection loss and reconnection | PENDING |
+| PG-06 Concurrency, transactions, rollback | PARTIAL (retry policy for deadlock / serialization failure undefined; 40001 untested) |
+| PG-07 Connection loss and reconnection | PARTIAL (faults injected and passed; commit-time network drop and error-mapping policy open) |
 
 Phase 1B was not re-executed for this. Work that does not depend on the gate may continue; tenant-context, pooling and Prisma connection code stays provisional until the gate closes.
