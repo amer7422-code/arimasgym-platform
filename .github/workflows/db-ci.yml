@@ -136,6 +136,9 @@ jobs:
           FAULT_SCRIPT=db/ci/fault.sh npx tsx --test src/db/prisma-fault.test.ts
           db/ci/pgbouncer.sh stop
 
+      - name: PG-05 migration mechanism and schema consistency (ADR-29)
+        run: db/ci/pg05_checks.sh
+
       - name: PgBouncer logs (warnings and errors only)
         if: always()
         run: |
