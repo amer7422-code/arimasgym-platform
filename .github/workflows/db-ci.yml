@@ -1,0 +1,52 @@
+# UNVERIFIED: this workflow has not been executed (no CI runner was available while authoring).
+# The database tests themselves HAVE been run locally against PostgreSQL 16.15 (see docs/phase-1b).
+# Things to confirm on the first CI run are marked CONFIRM.
+name: db-ci
+on:
+  push:
+  pull_request:
+
+jobs:
+  db:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      pgbouncer:                      # CONFIRM: image name and env var names against the image's documentation
+        image: edoburu/pgbouncer:latest
+        env:
+          DB_HOST: postgres
+          DB_USER: postgres
+          DB_PASSWORD: postgres
+          POOL_MODE: transaction
+          AUTH_TYPE: scram-sha-256
+          MAX_CLIENT_CONN: '200'
+          DEFAULT_POOL_SIZE: '5'
+        ports: ['6432:5432']
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client tools (psql, pgbench)
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client-16 postgresql-contrib
+      - name: Domain graph is acyclic and fully covered
+        run: python3 -I docs/phase-1a/tools/check_domain_graph.py docs/phase-1a
+      - name: Database tests, direct connection
+        run: PGPORT=5432 db/run_tests.sh
+      - name: Database tests THROUGH PgBouncer (transaction pooling)
+        # migrations and DB (re)creation go direct; every test statement goes through the pooler
+        # CONFIRM: the pooler must expose database "gym_test" and "postgres" (wildcard database entry)
+        run: ADMIN_PORT=5432 PGPORT=6432 db/run_tests.sh
+      - name: Wrapper unit tests
+        run: npx --yes tsx --test src/db/tenant-context.test.ts
+      - name: Prisma schema validates (CONFIRM multiSchema on the pinned version)
+        run: |
+          npm install --no-save prisma@latest @prisma/client@latest
+          DATABASE_URL="postgresql://postgres:postgres@localhost:5432/gym_test?schema=core" npx prisma validate

@@ -1,0 +1,154 @@
+// Phase 1B — Prisma models for schema `core` (D02 + platform kernel).
+//
+// STATUS: UNVERIFIED. Prisma is not installed in the authoring environment (network off), so this file has NOT
+// been through `prisma validate` / `prisma generate`, and multiSchema support has NOT been checked against the
+// pinned Prisma version (ADR-05, task 1B-1 in CI).
+//
+// The SQL migrations in db/migrations are the source of truth for RLS, triggers, grants, CHECKs and defaults.
+// Prisma mirrors the tables for typed queries only. Never run `prisma migrate` against this schema.
+//
+// Composite relations from outbox_messages.(tenant_id, branch_id) and audit_log.(tenant_id, branch_id) to
+// branches.(tenant_id, id) exist as database FOREIGN KEYs but are deliberately NOT declared as Prisma relations:
+// branch_id is optional while tenant_id is required, which Prisma may reject. The database enforces them.
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["multiSchema"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url       = env("DATABASE_URL") // runtime: pooled (PgBouncer), app_runtime login
+  directUrl = env("DIRECT_URL")   // migrations/introspection only: direct to PostgreSQL (ADR-29; UNTESTED, gate items PG-01/02/05)
+  schemas   = ["core"]
+}
+
+model Tenant {
+  id                String    @id @default(dbgenerated("core.uuid_v7()")) @db.Uuid
+  slug              String    @unique
+  legalName         String    @map("legal_name")
+  nameAr            String?   @map("name_ar")
+  nameEn            String?   @map("name_en")
+  reportingCurrency String    @map("reporting_currency") @db.Char(3)
+  defaultLanguage   String    @default("ar") @map("default_language")
+  status            String    @default("TRIAL")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6) // maintained by DB trigger
+  deletedAt         DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  branches Branch[]
+
+  @@map("tenants")
+  @@schema("core")
+}
+
+model Branch {
+  id                 String    @id @default(dbgenerated("core.uuid_v7()")) @db.Uuid
+  tenantId           String    @map("tenant_id") @db.Uuid
+  code               String
+  nameAr             String?   @map("name_ar")
+  nameEn             String?   @map("name_en")
+  timezone           String
+  functionalCurrency String    @map("functional_currency") @db.Char(3)
+  defaultLanguage    String    @default("ar") @map("default_language")
+  status             String    @default("ACTIVE")
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  deletedAt          DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@map("branches")
+  @@schema("core")
+}
+
+model SequenceCounter {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  series    String
+  lastValue BigInt   @default(0) @map("last_value")
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@id([tenantId, series])
+  @@map("sequence_counters")
+  @@schema("core")
+}
+
+model OutboxMessage {
+  id            String    @id @default(dbgenerated("core.uuid_v7()")) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  branchId      String?   @map("branch_id") @db.Uuid
+  aggregateType String    @map("aggregate_type")
+  aggregateId   String    @map("aggregate_id") @db.Uuid
+  eventType     String    @map("event_type")
+  eventVersion  Int       @map("event_version")
+  payload       Json
+  correlationId String?   @map("correlation_id") @db.Uuid
+  causationId   String?   @map("causation_id") @db.Uuid
+  occurredAt    DateTime  @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  availableAt   DateTime  @default(now()) @map("available_at") @db.Timestamptz(6)
+  publishedAt   DateTime? @map("published_at") @db.Timestamptz(6)
+  attempts      Int       @default(0)
+  lastError     String?   @map("last_error")
+
+  @@map("outbox_messages")
+  @@schema("core")
+}
+
+model InboxMessage {
+  tenantId    String   @map("tenant_id") @db.Uuid
+  consumer    String
+  eventId     String   @map("event_id") @db.Uuid
+  processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz(6)
+
+  @@id([tenantId, consumer, eventId])
+  @@map("inbox_messages")
+  @@schema("core")
+}
+
+model IdempotencyKey {
+  tenantId     String   @map("tenant_id") @db.Uuid
+  scope        String
+  key          String
+  requestHash  String   @map("request_hash")
+  status       String   @default("IN_PROGRESS")
+  responseCode Int?     @map("response_code")
+  responseBody Json?    @map("response_body")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt    DateTime @default(dbgenerated("now() + interval '48 hours'")) @map("expires_at") @db.Timestamptz(6)
+
+  @@id([tenantId, scope, key])
+  @@map("idempotency_keys")
+  @@schema("core")
+}
+
+model AuditLog {
+  id            String   @id @default(dbgenerated("core.uuid_v7()")) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  branchId      String?  @map("branch_id") @db.Uuid
+  actorType     String   @map("actor_type")
+  actorId       String?  @map("actor_id") @db.Uuid
+  action        String
+  resourceType  String   @map("resource_type")
+  resourceId    String?  @map("resource_id") @db.Uuid
+  details       Json     @default("{}")
+  correlationId String?  @map("correlation_id") @db.Uuid
+  occurredAt    DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  @@map("audit_log")
+  @@schema("core")
+}
+
+model DomainEventRegistry {
+  eventType    String @map("event_type")
+  version      Int
+  ownerDomain  String @map("owner_domain")
+  schemaStatus String @default("DRAFT") @map("schema_status")
+  jsonSchema   Json   @default("{}") @map("json_schema")
+  description  String?
+
+  @@id([eventType, version])
+  @@map("domain_event_registry")
+  @@schema("core")
+}
