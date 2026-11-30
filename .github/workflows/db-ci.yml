@@ -49,5 +49,9 @@ jobs:
         run: npx --yes tsx --test src/db/tenant-context.test.ts
       - name: Prisma schema validates (CONFIRM multiSchema on the pinned version)
         run: |
-          npm install --no-save prisma@latest @prisma/client@latest
-          DATABASE_URL="postgresql://postgres:postgres@localhost:5432/gym_test?schema=core" npx prisma validate
+          # Pinned major (ADR-05): prisma@latest is now 8, which removed `validate`. Exact version is printed below.
+          npm install --no-save prisma@6 @prisma/client@6
+          npx prisma --version
+          export DATABASE_URL="postgresql://postgres:postgres@localhost:5432/gym_test?schema=core"
+          export DIRECT_URL="$DATABASE_URL"
+          npx prisma validate --schema prisma/schema.prisma
