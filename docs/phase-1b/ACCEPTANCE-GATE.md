@@ -99,7 +99,7 @@ Not established by that first run (each point below is answered by runs 2-4, see
 Status line unchanged: **PHASE 1B — DATABASE BASELINE VERIFIED / CONNECTION-POOL COMPATIBILITY PENDING**.
 
 ## Evidence log (runs 2-4)
-Runs, all on `main` of `amer7422-code/arimasgym-platform`, workflow `db-ci`, runner `ubuntu-24.04`, all green: 46519698497 (commit 2a37016), 46520803317 (4e2bb3a), **46521414608 (94e060c, the run cited above)**. Run 2 and 3 have the same results as run 4 except that run 4 adds the last error and duration of the admin-client recovery (O-2); run 2 had 2 tenants and 400 stress iterations, runs 3-4 have 4 and 1,200.
+Runs, all on `main` of `amer7422-code/arimasgym-platform`, workflow `db-ci`, runner `ubuntu-24.04`, all green: 46519698497 (commit 2a37016), 46520803317 (4e2bb3a), **46521414608 (94e060c, the run cited above)**. Run 2 (2a37016) had 10 Prisma tests per mode, 2 tenants and 400 stress iterations, and no fault-injection tests. Run 3 (4e2bb3a) and run 4 (94e060c) have the full set described below (13 tests per mode, 4 tenants, 1,200 iterations, fault injection) with identical results; run 4 only adds the last error and duration of the admin-client recovery (O-2).
 
 Versions in the log: PostgreSQL server 16.16 (Debian image `postgres:16`, service container), `psql`/`pgbench` 16.16, **PgBouncer 1.22.0**, Node v22.23.5, Prisma and `@prisma/client` 6.19.3.
 
