@@ -1,6 +1,6 @@
-# UNVERIFIED: this workflow has not been executed (no CI runner was available while authoring).
-# The database tests themselves HAVE been run locally against PostgreSQL 16.15 (see docs/phase-1b).
-# Things to confirm on the first CI run are marked CONFIRM.
+# Phase 1B acceptance gate pipeline (see docs/phase-1b/ACCEPTANCE-GATE.md).
+# Nothing here approves the connection layer by itself: a green run is evidence for the items it actually exercises,
+# and the gate document states which items that is.
 name: db-ci
 on:
   push:
@@ -18,40 +18,119 @@ jobs:
         ports: ['5432:5432']
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
-      pgbouncer:                      # CONFIRM: image name and env var names against the image's documentation
-        image: edoburu/pgbouncer:latest
-        env:
-          DB_HOST: postgres
-          DB_USER: postgres
-          DB_PASSWORD: postgres
-          POOL_MODE: transaction
-          AUTH_TYPE: scram-sha-256
-          MAX_CLIENT_CONN: '200'
-          DEFAULT_POOL_SIZE: '5'
-        ports: ['6432:5432']
     env:
       PGHOST: localhost
       PGUSER: postgres
       PGPASSWORD: postgres
     steps:
       - uses: actions/checkout@v4
-      - name: Install PostgreSQL client tools (psql, pgbench)
-        run: sudo apt-get update && sudo apt-get install -y postgresql-client-16 postgresql-contrib
+
+      - name: Install tools and record versions (PostgreSQL client, pgbench, PgBouncer)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-16 postgresql-contrib pgbouncer
+          # the package starts its own service on 6432; we run our own instance with our own config
+          sudo systemctl disable --now pgbouncer || true
+          echo "--- versions ---"
+          psql --version
+          pgbench --version
+          pgbouncer --version
+          apt-cache policy pgbouncer | head -3
+          node --version
+          psql -h localhost -U postgres -Atc "SELECT version()"
+
       - name: Domain graph is acyclic and fully covered
         run: python3 -I docs/phase-1a/tools/check_domain_graph.py docs/phase-1a
-      - name: Database tests, direct connection
-        run: PGPORT=5432 db/run_tests.sh
-      - name: Database tests THROUGH PgBouncer (transaction pooling)
-        # migrations and DB (re)creation go direct; every test statement goes through the pooler
-        # CONFIRM: the pooler must expose database "gym_test" and "postgres" (wildcard database entry)
-        run: ADMIN_PORT=5432 PGPORT=6432 db/run_tests.sh
-      - name: Wrapper unit tests
-        run: npx --yes tsx --test src/db/tenant-context.test.ts
-      - name: Prisma schema validates (CONFIRM multiSchema on the pinned version)
+
+      - name: Static check - no session-level tenant setting anywhere in application code or migrations
         run: |
-          # Pinned major (ADR-05): prisma@latest is now 8, which removed `validate`. Exact version is printed below.
-          npm install --no-save prisma@6 @prisma/client@6
+          if grep -RInE "set_config\([^)]*,[[:space:]]*false[[:space:]]*\)|SET[[:space:]]+(SESSION[[:space:]]+)?app\.tenant_id" src db/migrations; then
+            echo "session-level tenant context found"; exit 1
+          fi
+          echo "ok: no session-level tenant setting in src/ or db/migrations/"
+
+      - name: SQL suite, direct connection
+        run: |
+          PGPORT=5432 db/run_tests.sh
+          echo "--- concurrency evidence (direct) ---"
+          grep -E 'C01|number of transactions actually processed|tps' /tmp/db-test-output.txt
+
+      - name: SQL suite THROUGH PgBouncer, server pool size 1
+        run: db/ci/pooled_sql_suite.sh 1
+
+      - name: SQL suite THROUGH PgBouncer, server pool size 2
+        run: db/ci/pooled_sql_suite.sh 2
+
+      - name: Investigate the PgBouncer "got packet 'E' ... not linked" warning
+        run: db/ci/investigate_packet_e.sh
+
+      - name: Install Node tooling (Prisma pinned to major 6, ADR-05)
+        run: |
+          # prisma@latest is now 8, which removed `validate`. The exact versions are printed below.
+          npm install --no-save prisma@6 @prisma/client@6 tsx typescript @types/node
           npx prisma --version
-          export DATABASE_URL="postgresql://postgres:postgres@localhost:5432/gym_test?schema=core"
-          export DIRECT_URL="$DATABASE_URL"
+
+      - name: Wrapper unit tests (mocked client)
+        run: npx tsx --test src/db/tenant-context.test.ts
+
+      - name: Prisma schema validates and client generates
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/gym_prisma?schema=core
+          DIRECT_URL: postgresql://postgres:postgres@localhost:5432/gym_prisma?schema=core
+        run: |
           npx prisma validate --schema prisma/schema.prisma
+          npx prisma generate --schema prisma/schema.prisma
+
+      - name: withTenant type-checks against the real generated PrismaClient
+        run: >-
+          npx tsc --noEmit --strict --skipLibCheck --allowImportingTsExtensions
+          --target es2022 --module esnext --moduleResolution bundler --types node
+          src/db/tenant-context.ts src/db/prisma-integration.test.ts
+
+      - name: Prepare migrated database and test login role (direct)
+        run: db/ci/prepare_prisma_db.sh
+
+      - name: Prisma Client integration tests, DIRECT to PostgreSQL
+        env:
+          MODE: direct
+          ADMIN_URL: postgresql://postgres:postgres@127.0.0.1:5432/gym_prisma?schema=core
+          APP_URL: postgresql://gym_app:gym_app_pw@127.0.0.1:5432/gym_prisma?schema=core
+          DATABASE_URL: postgresql://gym_app:gym_app_pw@127.0.0.1:5432/gym_prisma?schema=core
+          DIRECT_URL: postgresql://postgres:postgres@127.0.0.1:5432/gym_prisma?schema=core
+        run: npx tsx --test src/db/prisma-integration.test.ts
+
+      - name: Prisma Client integration tests THROUGH PgBouncer, pool size 1
+        env:
+          MODE: pooled-1
+          ADMIN_URL: postgresql://postgres:postgres@127.0.0.1:5432/gym_prisma?schema=core
+          APP_URL: postgresql://gym_app:gym_app_pw@127.0.0.1:6432/gym_prisma?schema=core&pgbouncer=true
+          DATABASE_URL: postgresql://gym_app:gym_app_pw@127.0.0.1:6432/gym_prisma?schema=core&pgbouncer=true
+          DIRECT_URL: postgresql://postgres:postgres@127.0.0.1:5432/gym_prisma?schema=core
+        run: |
+          db/ci/pgbouncer.sh start 1
+          db/ci/pooler_proof.sh identity
+          npx tsx --test src/db/prisma-integration.test.ts
+          db/ci/pooler_proof.sh traffic gym_prisma 100
+          db/ci/pgbouncer.sh stop
+
+      - name: Prisma Client integration tests THROUGH PgBouncer, pool size 2
+        env:
+          MODE: pooled-2
+          ADMIN_URL: postgresql://postgres:postgres@127.0.0.1:5432/gym_prisma?schema=core
+          APP_URL: postgresql://gym_app:gym_app_pw@127.0.0.1:6432/gym_prisma?schema=core&pgbouncer=true
+          DATABASE_URL: postgresql://gym_app:gym_app_pw@127.0.0.1:6432/gym_prisma?schema=core&pgbouncer=true
+          DIRECT_URL: postgresql://postgres:postgres@127.0.0.1:5432/gym_prisma?schema=core
+        run: |
+          db/ci/pgbouncer.sh start 2
+          db/ci/pooler_proof.sh identity
+          npx tsx --test src/db/prisma-integration.test.ts
+          db/ci/pooler_proof.sh traffic gym_prisma 100
+          db/ci/pgbouncer.sh stop
+
+      - name: PgBouncer logs (warnings and errors only)
+        if: always()
+        run: |
+          for f in /tmp/pgb/pgbouncer-pool*.log; do
+            echo "=== $f ==="
+            grep -E "WARNING|ERROR|FATAL" "$f" | tail -20 || echo "(none)"
+          done
