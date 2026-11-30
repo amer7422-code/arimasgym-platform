@@ -25,6 +25,11 @@ const MODE = process.env.MODE ?? 'unspecified';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const emptyish = (v: string | null | undefined) => v === null || v === undefined || v === '';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const errInfo = (e: unknown) => {
+  const x = e as { constructor?: { name?: string }; code?: string; message?: string };
+  const last = String(x?.message ?? '').trim().split('\n').pop()?.slice(0, 140);
+  return `${x?.constructor?.name} code=${x?.code} msg="${last}"`;
+};
 const LONG = { maxWait: 30_000, timeout: 60_000 };
 
 const app = new PrismaClient({ datasources: { db: { url: APP_URL } } });
@@ -34,6 +39,8 @@ const run = randomUUID().slice(0, 8);
 type Fx = { tenantId: string; branchId: string };
 let A: Fx;
 let B: Fx;
+let C: Fx;
+let D: Fx;
 
 async function fixture(label: string): Promise<Fx> {
   const t = await admin.tenant.create({
@@ -48,6 +55,8 @@ async function fixture(label: string): Promise<Fx> {
 before(async () => {
   A = await fixture('a');
   B = await fixture('b');
+  C = await fixture('c');
+  D = await fixture('d');
   const who = await app.$queryRaw<{ u: string; s: boolean; b: boolean }[]>`
     SELECT current_user AS u, rolsuper AS s, rolbypassrls AS b FROM pg_roles WHERE rolname = current_user`;
   assert.equal(who[0].u, 'gym_app');
@@ -89,6 +98,20 @@ test(`[${MODE}] types round-trip through the app role (uuid default, Char(3), Ti
     tx.sequenceCounter.findUniqueOrThrow({ where: { tenantId_series: { tenantId: A.tenantId, series: 'it.types.' + run } } }),
   );
   assert.equal(typeof counter.lastValue, 'bigint');
+
+  // values that a JS number cannot hold, and an exact timestamptz instant
+  const big = 9007199254740993n; // 2^53 + 1
+  const bigSeries = 'it.big.' + run;
+  await admin.sequenceCounter.create({ data: { tenantId: A.tenantId, series: bigSeries, lastValue: big } });
+  const readBig = await withTenant(app, A.tenantId, (tx) =>
+    tx.sequenceCounter.findUniqueOrThrow({ where: { tenantId_series: { tenantId: A.tenantId, series: bigSeries } } }),
+  );
+  assert.equal(readBig.lastValue, big, 'BigInt above 2^53 survives the round trip exactly');
+  const stamp = new Date('2026-01-02T03:04:05.678Z');
+  const stamped = await withTenant(app, A.tenantId, (tx) =>
+    tx.auditLog.create({ data: { tenantId: A.tenantId, actorType: 'SYSTEM', action: 'it.tstz.' + run, resourceType: 'test', occurredAt: stamp } }),
+  );
+  assert.equal(stamped.occurredAt.getTime(), stamp.getTime(), 'timestamptz instant survives to the millisecond');
 });
 
 test(`[${MODE}] an interactive transaction stays on ONE backend and keeps its tenant setting`, async () => {
@@ -144,15 +167,15 @@ test(`[${MODE}] no context outside a transaction: autocommit reads fail closed a
 
 test(`[${MODE}] stress: no tenant leakage across reused connections (ok / error / rollback / statement_timeout)`, async (t) => {
   const stress = new PrismaClient({ datasources: { db: { url: APP_URL + '&connection_limit=8' } } });
-  const tenants = [A, B];
-  const N = 400;
+  const tenants = [A, B, C, D];
+  const N = 1200;
   let leaks = 0;
+  let broken = 0;
   const kinds = { ok: 0, error: 0, rollback: 0, timeout: 0 };
   const dflt = (await stress.$queryRaw<{ s: string }[]>`SELECT current_setting('statement_timeout') AS s`)[0].s;
 
   async function one(i: number) {
-    const me = tenants[i % 2];
-    const other = tenants[(i + 1) % 2];
+    const me = tenants[Math.floor(i / 4) % 4];
     const kind = (['ok', 'error', 'rollback', 'timeout'] as const)[i % 4];
     kinds[kind]++;
     try {
@@ -161,8 +184,10 @@ test(`[${MODE}] stress: no tenant leakage across reused connections (ok / error 
           SELECT current_setting('app.tenant_id', true) AS t, current_setting('statement_timeout') AS s`;
         if (!emptyish(pre[0].t) || pre[0].s !== dflt) leaks++; // (a) clean at start
         await tx.$executeRaw`SELECT core.set_tenant(${me.tenantId}::uuid)`;
-        const foreign = await tx.branch.count({ where: { tenantId: other.tenantId } });
+        const foreign = await tx.branch.count({ where: { tenantId: { not: me.tenantId } } });
         if (foreign !== 0) leaks++; // (b) sees no foreign rows
+        const own = await tx.branch.count({ where: { tenantId: me.tenantId } });
+        if (own < 1) broken++; // (c) own rows are visible, so "zero foreign rows" is not just "zero rows"
         if (kind === 'error') await tx.$queryRaw`SELECT 1/0`;
         if (kind === 'rollback') throw new Error('deliberate rollback');
         if (kind === 'timeout') {
@@ -182,9 +207,10 @@ test(`[${MODE}] stress: no tenant leakage across reused connections (ok / error 
   // one more clean transaction after the abuse: still empty at start
   const post = await stress.$transaction((tx) => tx.$queryRaw<{ t: string | null }[]>`SELECT current_setting('app.tenant_id', true) AS t`);
   await stress.$disconnect();
-  t.diagnostic(`stress iterations=${N} kinds=${JSON.stringify(kinds)} leaks=${leaks} statement_timeout_default=${dflt}`);
+  t.diagnostic(`stress iterations=${N} tenants=${tenants.length} kinds=${JSON.stringify(kinds)} leaks=${leaks} own_rows_missing=${broken} statement_timeout_default=${dflt}`);
   assert.ok(emptyish(post[0].t));
   assert.equal(leaks, 0);
+  assert.equal(broken, 0);
 });
 
 test(`[${MODE}] concurrent numbering through Prisma: 100 callers get exactly 1..100`, async (t) => {
@@ -265,6 +291,10 @@ test(`[${MODE}] backend terminated mid-transaction: error surfaces, nothing comm
       await sleep(200);
       await tx.$queryRaw`SELECT 1`; // must throw: the connection is gone
     }, LONG),
+    (e: unknown) => {
+      t.diagnostic(`killed-backend error: ${errInfo(e)}`);
+      return true;
+    },
   );
   assert.equal(await admin.branch.count({ where: { tenantId: A.tenantId, code } }), 0, 'no partial commit');
 
@@ -317,4 +347,76 @@ test(`[${MODE}] retry with the same idempotency key is applied at most once afte
   assert.ok(applied, 'retry applied');
   await assert.rejects(attempt(false), (e: unknown) => (e as { code?: string }).code === 'P2002', 'duplicate key is rejected');
   assert.equal(await admin.auditLog.count({ where: { action } }), 1, 'applied exactly once');
+});
+
+test(`[${MODE}] under contention every interactive transaction keeps ONE backend for its whole life`, async (t) => {
+  const TXS = 24;
+  const SAMPLES = 5;
+  let changed = 0;
+  const pids = new Set<number>();
+  await Promise.all(
+    Array.from({ length: TXS }, (_, i) =>
+      withTenant(app, [A, B, C, D][i % 4].tenantId, async (tx) => {
+        const seen: number[] = [];
+        for (let s = 0; s < SAMPLES; s++) {
+          seen.push((await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`)[0].pid);
+          await sleep(20);
+        }
+        seen.forEach((p) => pids.add(p));
+        if (new Set(seen).size !== 1) changed++;
+      }, LONG),
+    ),
+  );
+  t.diagnostic(`contention transactions=${TXS} samples_each=${SAMPLES} distinct_backends_seen=${pids.size} transactions_that_changed_backend=${changed}`);
+  assert.equal(changed, 0);
+});
+
+test(`[${MODE}] Prisma interactive-transaction timeout (P2028) rolls back and leaves the connection usable`, async (t) => {
+  const code = 'TO' + run.slice(0, 4).toUpperCase();
+  await assert.rejects(
+    app.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT core.set_tenant(${A.tenantId}::uuid)`;
+        await tx.branch.create({ data: { tenantId: A.tenantId, code, nameEn: 'to', timezone: 'Africa/Cairo', functionalCurrency: 'EGP' } });
+        await sleep(1500);
+        await tx.$queryRaw`SELECT 1`;
+      },
+      { maxWait: 10_000, timeout: 400 },
+    ),
+    (e: unknown) => {
+      t.diagnostic(`interactive timeout error: ${errInfo(e)}`);
+      return (e as { code?: string }).code === 'P2028';
+    },
+  );
+  assert.equal(await admin.branch.count({ where: { tenantId: A.tenantId, code } }), 0, 'timed-out transaction left nothing');
+  const after = await withTenant(app, A.tenantId, (tx) => tx.branch.count());
+  assert.ok(after >= 1, 'connection works after the timeout');
+});
+
+test(`[${MODE}] a real database deadlock surfaces as an error, one side wins, nothing half-applied`, async (t) => {
+  if (MODE === 'pooled-1') {
+    t.skip('two interactive transactions cannot overlap on a single server connection, so no deadlock can form (expected at pool size 1)');
+    return;
+  }
+  const b1 = await admin.branch.create({ data: { tenantId: A.tenantId, code: 'DL1' + run.slice(0, 3).toUpperCase(), nameEn: 'd1', timezone: 'Africa/Cairo', functionalCurrency: 'EGP' } });
+  const b2 = await admin.branch.create({ data: { tenantId: A.tenantId, code: 'DL2' + run.slice(0, 3).toUpperCase(), nameEn: 'd2', timezone: 'Africa/Cairo', functionalCurrency: 'EGP' } });
+  let arrived = 0;
+  const bothLocked = new Promise<void>((resolve) => {
+    const timer = setInterval(() => { if (arrived === 2) { clearInterval(timer); resolve(); } }, 10);
+  });
+  const side = (first: string, second: string, tag: string) =>
+    withTenant(app, A.tenantId, async (tx) => {
+      await tx.branch.update({ where: { id: first }, data: { nameEn: tag } });
+      arrived++;
+      await bothLocked;
+      await tx.branch.update({ where: { id: second }, data: { nameEn: tag } });
+    }, { maxWait: 30_000, timeout: 60_000 });
+
+  const results = await Promise.allSettled([side(b1.id, b2.id, 'T1'), side(b2.id, b1.id, 'T2')]);
+  const failed = results.filter((r) => r.status === 'rejected') as PromiseRejectedResult[];
+  t.diagnostic(`deadlock outcomes=${results.map((r) => r.status).join(',')} errors=[${failed.map((f) => errInfo(f.reason)).join(' | ')}]`);
+  assert.equal(failed.length, 1, 'exactly one transaction is chosen as the victim');
+  assert.ok(/deadlock|P2034|40P01/i.test(String(failed[0].reason?.code) + String(failed[0].reason?.message)), 'the error says deadlock or write conflict');
+  const rows = await admin.branch.findMany({ where: { id: { in: [b1.id, b2.id] } }, orderBy: { code: 'asc' } });
+  assert.equal(rows[0].nameEn, rows[1].nameEn, 'the winner updated both rows, the loser neither');
 });
