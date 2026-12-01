@@ -50,6 +50,7 @@ Each row: the question, what it blocks, my recommendation, and what I need from 
 - **Blocks:** 1C-4, and the data model of D04, D05, D14, D18.
 - **Recommendation:** one `Person` row per tenant owned by D05, with role-specific records pointing to it (already proposed in the ownership matrix). No automatic merge. Duplicate detection by normalised phone number, unique per tenant; merge is a manual action by an authorised role, audited, and reversible only by a new audited action. No identity is shared across tenants (a person in two tenants is two rows), which keeps the isolation model simple and is the safer privacy choice. Consent is recorded per person and purpose.
 - **I need from you:** approve or reject "one Person, no cross-tenant identity".
+- **Implementation status (2026-12-01):** built and submitted, not accepted: Person, merge and unmerge workflows (three people each), relationship registry, consent records (consent stays with the original Person). **Deferred, not built:** the User to Person link and the versioned consent-purpose catalogue (neither is a formal 1C-4 requirement; see "Scope reconciliation" in `docs/phase-1b/ACCEPTANCE-GATE.md`).
 
 ### M-22 File and photo storage
 - **Question:** which storage provider, size limits, and access model.

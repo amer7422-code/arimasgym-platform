@@ -47,8 +47,29 @@ in the same migration.
 * `db/tests/49_person_merge.sql` (PM-10b, PM-10c) fails the build when either list is not empty, and PM-10e proves the guard detects a new,
   unclassified foreign key by creating one inside a rolled-back transaction.
 
-Limit: a soft reference (a plain uuid column with no foreign key) is invisible to the guard. Rule for authors: a column that holds a person id
-needs a foreign key `(tenant_id, person_id)` to `core.persons`, so that the guard can see it.
+**The guard does NOT detect soft references.** A soft reference is a column that holds a person id without a foreign key (a plain uuid column,
+a uuid array, or an id inside json). `core.unregistered_person_references()` reads `pg_constraint`; a column that is not part of a foreign key is
+invisible to it. Do not read a clean guard as "no Person reference is unprotected".
+
+### Review mechanism for soft references (Phase 1C-4 review remediation, item 5)
+
+Two things work together; neither is a proof, both are enforced in CI (`db/ci/person_review_checks.sh`, step PR-2 and PR-4):
+
+1. **Rule for authors (schema-review convention).** A column that holds a person id needs a foreign key `(tenant_id, person_id)` to `core.persons`
+   and a registry row in the same migration. If a soft reference is genuinely unavoidable (for example an append-only audit row), it is
+   written into `db/ci/soft-reference-columns.reviewed` as `PERSON_SOFT_REFERENCE` with a registry handling class
+   (REPOINTABLE, IMMUTABLE_HISTORICAL, FINANCIAL_SPECIAL or CLINICAL_SENSITIVE) and a reason, and the reviewer of the pull request signs that line off.
+2. **Static check.** `db/ci/soft_reference_candidates.sql` lists every column of an application schema that is uuid, uuid[], json or jsonb, or has
+   "person" in its name, and is neither part of a primary key nor of any foreign key. CI fails when that list differs from the reviewed file
+   (a new unreviewed column, or a reviewed line whose column is gone). PR-4 proves the check fails when a column is added.
+
+Stated limits: a person id stored in a text, integer or bytea column whose name does not contain "person" is not found by the query, and the
+content of a json column is not inspected. The check forces a human to look at every new uuid or json column; it cannot know what the column holds.
+Today the reviewed list has 11 entries; two are real Person soft references, both in the append-only `audit_log` (`resource_id` when
+`resource_type = 'person'`, and `details`), classified IMMUTABLE_HISTORICAL because audit history is never repointed.
+
+**Nothing is built for future domains.** No real REPOINTABLE table exists. The first real domain migration that introduces a Person relationship
+must register and classify it (foreign key plus registry row, or a reviewed soft reference) before the table is used.
 
 ## Future domains: architecture only, nothing is built
 
@@ -74,9 +95,25 @@ When a table mixes classes (for example open and closed bookings), the table is 
 
 ## What is NOT implemented
 
-* The user to Person link (a login belongs to a staff user, not to a Person).
-* The consent-purpose catalogue (purposes are still free text).
+* The user to Person link (a login belongs to a staff user, not to a Person). **Deferred**, see "Scope reconciliation" in `docs/phase-1b/ACCEPTANCE-GATE.md`.
+* The versioned consent-purpose catalogue (purposes are still free text with a format check). **Deferred**, same section.
 * The corrective workflow for an unmerge that was REJECTED. A rejected unmerge keeps the evidence (blocked reason, audit row) and changes nothing;
-  fixing it needs a separately authorised workflow.
-* An update/delete guard on the registry. Only the migrator role can change it, so a reclassification is a reviewed migration, not a runtime action.
-* Authentication of the caller of `core.set_actor`: the database trusts the application to set the actor (gate item F-5 stays open).
+  fixing it needs a separately authorised workflow, and none was built. Financial and clinical history is never rewritten to make an unmerge possible.
+* Authentication of the caller of `core.set_actor`: the database trusts the application to set the actor. **F-5 stays open**; the exact trust
+  boundary is in `docs/phase-1c/ACTOR-TRUST-BOUNDARY.md`.
+
+## Runtime protection of the registry (proven, not assumed)
+
+The registry changes only through reviewed migrations. This is checked against the real privileges, not against the migration owner:
+
+* ACL: `{app_migrator=arwdDxt/app_migrator, app_runtime=r, platform_admin=r}`; `PUBLIC`, `app_relay` and `app_reporting` hold nothing (PM-14f, PM-14i).
+* The five application roles are NOLOGIN, not superuser, not BYPASSRLS, and nobody is a member of the table owner (PM-14j, PM-14k).
+* Behavioural denial, inside the SQL suite, for `app_runtime`, `app_relay`, `app_reporting` and `platform_admin`: INSERT, UPDATE, DELETE and TRUNCATE all fail
+  with 42501, and the rows are unchanged afterwards (PM-14a..e).
+* No SECURITY DEFINER function of schema `core` mentions the registry, so no privileged path exists (PM-14r).
+* **Real LOGIN session** (`db/tests/52_registry_runtime_privileges.sh`, RP01..RP05): a throwaway login role that is a member of `app_runtime` only, connected
+  directly to PostgreSQL, is refused INSERT, UPDATE, DELETE, TRUNCATE, DISABLE TRIGGER, DROP TRIGGER, ALTER/DROP TABLE, `SET session_replication_role`
+  and `SET ROLE` to the owner, `platform_admin`, `app_relay` and the superuser (all 42501); a GRANT it attempts changes nothing; the registry rows and ACL
+  are byte-for-byte unchanged. It cannot go through PgBouncer because the pooler's user list only knows `postgres` and `gym_app`; this is stated, not hidden.
+* Not claimed: that the migration owner role cannot change the registry (it owns it; that is how migrations work), or that a role created by
+  the deployment outside these migrations cannot be granted rights. Production login roles must be members of `app_runtime` only.
