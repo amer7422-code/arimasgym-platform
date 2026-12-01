@@ -25,6 +25,24 @@ check|core.outbox_messages.outbox_messages_event_type_check|CHECK ((event_type ~
 check|core.outbox_messages.outbox_messages_event_version_check|CHECK ((event_version >= 1))
 check|core.permissions.permissions_code_check|CHECK ((code ~ '^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$'::text))
 check|core.permissions.permissions_description_check|CHECK ((length(btrim(description)) > 0))
+check|core.plan_entitlements.plan_entitlements_key_check|CHECK ((entitlement_key ~ '^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$'::text))
+check|core.plan_entitlements.plan_entitlements_limit_check|CHECK (((limit_value IS NULL) OR (limit_value >= 0)))
+check|core.plans.plans_billing_period_check|CHECK ((billing_period = ANY (ARRAY['MONTHLY'::text, 'ANNUAL'::text])))
+check|core.plans.plans_code_check|CHECK ((code ~ '^[a-z][a-z0-9_]{1,40}$'::text))
+check|core.plans.plans_currency_check|CHECK ((currency ~ '^[A-Z]{3}$'::text))
+check|core.plans.plans_name_check|CHECK ((((name_ar IS NOT NULL) AND (length(btrim(name_ar)) > 0)) OR ((name_en IS NOT NULL) AND (length(btrim(name_en)) > 0))))
+check|core.plans.plans_price_check|CHECK ((price_minor >= 0))
+check|core.plans.plans_status_check|CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'RETIRED'::text])))
+check|core.platform_counters.platform_counters_value_check|CHECK ((last_value >= 0))
+check|core.platform_invoices.platform_invoices_amounts_check|CHECK (((subtotal_minor >= 0) AND (tax_minor >= 0) AND (total_minor >= 0)))
+check|core.platform_invoices.platform_invoices_currency_check|CHECK ((currency ~ '^[A-Z]{3}$'::text))
+check|core.platform_invoices.platform_invoices_issued_check|CHECK (((status = 'DRAFT'::text) = (issued_at IS NULL)))
+check|core.platform_invoices.platform_invoices_number_check|CHECK (((invoice_number IS NULL) OR (invoice_number ~ '^PI-[0-9]{8}$'::text)))
+check|core.platform_invoices.platform_invoices_number_status_check|CHECK (((status = 'DRAFT'::text) = (invoice_number IS NULL)))
+check|core.platform_invoices.platform_invoices_paid_check|CHECK (((status = 'PAID'::text) = (paid_at IS NOT NULL)))
+check|core.platform_invoices.platform_invoices_period_check|CHECK ((period_end > period_start))
+check|core.platform_invoices.platform_invoices_status_check|CHECK ((status = ANY (ARRAY['DRAFT'::text, 'ISSUED'::text, 'PAID'::text, 'VOID'::text])))
+check|core.platform_invoices.platform_invoices_total_check|CHECK ((total_minor = (subtotal_minor + tax_minor)))
 check|core.refresh_tokens.refresh_tokens_hash_check|CHECK ((octet_length(token_hash) = 32))
 check|core.role_assignments.role_assignments_decided_at_check|CHECK (((decided_by IS NULL) = (decided_at IS NULL)))
 check|core.role_assignments.role_assignments_decided_check|CHECK (((status = 'PENDING'::text) = (decided_by IS NULL)))
@@ -44,6 +62,11 @@ check|core.sessions.sessions_device_member_check|CHECK (((principal_type = 'MEMB
 check|core.sessions.sessions_principal_type_check|CHECK ((principal_type = ANY (ARRAY['STAFF'::text, 'MEMBER'::text])))
 check|core.sessions.sessions_revoked_check|CHECK (((revoked_at IS NULL) = (revoked_reason IS NULL)))
 check|core.sessions.sessions_revoked_reason_check|CHECK (((revoked_reason IS NULL) OR (revoked_reason = ANY (ARRAY['LOGOUT'::text, 'REUSE_DETECTED'::text, 'ADMIN'::text, 'PASSWORD_CHANGE'::text, 'DEVICE_REVOKED'::text]))))
+check|core.tenant_entitlements.tenant_entitlements_key_check|CHECK ((entitlement_key ~ '^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$'::text))
+check|core.tenant_entitlements.tenant_entitlements_limit_check|CHECK (((limit_value IS NULL) OR (limit_value >= 0)))
+check|core.tenant_subscriptions.tenant_subscriptions_cancelled_check|CHECK (((status = 'CANCELLED'::text) = (cancelled_at IS NOT NULL)))
+check|core.tenant_subscriptions.tenant_subscriptions_period_check|CHECK ((current_period_end > current_period_start))
+check|core.tenant_subscriptions.tenant_subscriptions_status_check|CHECK ((status = ANY (ARRAY['TRIALING'::text, 'ACTIVE'::text, 'PAST_DUE'::text, 'SUSPENDED'::text, 'CANCELLED'::text])))
 check|core.tenants.tenants_check|CHECK (((name_ar IS NOT NULL) OR (name_en IS NOT NULL)))
 check|core.tenants.tenants_default_language_check|CHECK ((default_language = ANY (ARRAY['ar'::text, 'en'::text])))
 check|core.tenants.tenants_legal_name_check|CHECK ((length(btrim(legal_name)) > 0))
@@ -59,12 +82,21 @@ check|core.users.users_email_check|CHECK (((email IS NULL) OR ((email = lower(em
 check|core.users.users_phone_check|CHECK (((phone_e164 IS NULL) OR (phone_e164 ~ '^\+[1-9][0-9]{7,14}$'::text)))
 check|core.users.users_principal_type_check|CHECK ((principal_type = ANY (ARRAY['STAFF'::text, 'MEMBER'::text])))
 check|core.users.users_status_check|CHECK ((status = ANY (ARRAY['INVITED'::text, 'ACTIVE'::text, 'LOCKED'::text, 'DISABLED'::text])))
+function|core.apply_subscription(p_subscription uuid)|secdef=false
 function|core.current_tenant_id()|secdef=false
+function|core.entitlement_limit(p_key text)|secdef=false
 function|core.forbid_mutation()|secdef=false
 function|core.forbid_tenant_change()|secdef=false
+function|core.has_entitlement(p_key text)|secdef=false
 function|core.has_permission(p_user uuid, p_permission text, p_branch uuid)|secdef=false
 function|core.holds_for_assignment(p_user uuid, p_permission text, p_assignment uuid)|secdef=false
+function|core.holds_role_permissions(p_user uuid, p_role uuid, p_assignment uuid)|secdef=false
+function|core.issue_platform_invoice(p_invoice uuid)|secdef=false
+function|core.next_platform_number(p_name text)|secdef=false
 function|core.next_sequence(p_series text)|secdef=false
+function|core.plans_immutable()|secdef=false
+function|core.platform_invoices_delete_guard()|secdef=false
+function|core.platform_invoices_guard()|secdef=false
 function|core.role_assignment_branches_guard()|secdef=false
 function|core.role_assignments_guard()|secdef=false
 function|core.role_permissions_guard()|secdef=false
@@ -72,6 +104,7 @@ function|core.roles_immutable()|secdef=false
 function|core.rotate_refresh_token(p_old_hash bytea, p_new_hash bytea, p_new_expires timestamp with time zone)|secdef=false
 function|core.seed_system_roles(p_tenant uuid)|secdef=false
 function|core.set_tenant(p_tenant uuid)|secdef=false
+function|core.tenant_subscriptions_guard()|secdef=false
 function|core.touch_updated_at()|secdef=false
 function|core.uuid_v7()|secdef=false
 function|core.validate_branch()|secdef=false
@@ -105,6 +138,16 @@ grant|core.outbox_messages|platform_admin:SELECT
 grant|core.permissions|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.permissions|app_runtime:SELECT
 grant|core.permissions|platform_admin:SELECT
+grant|core.plan_entitlements|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.plan_entitlements|platform_admin:DELETE,INSERT,SELECT
+grant|core.plan_permissions|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.plan_permissions|platform_admin:DELETE,INSERT,SELECT
+grant|core.plans|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.plans|platform_admin:INSERT,SELECT,UPDATE
+grant|core.platform_counters|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.platform_counters|platform_admin:SELECT,UPDATE
+grant|core.platform_invoices|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.platform_invoices|platform_admin:DELETE,INSERT,SELECT,UPDATE
 grant|core.refresh_tokens|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.refresh_tokens|app_runtime:INSERT,SELECT
 grant|core.role_assignment_branches|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
@@ -125,9 +168,15 @@ grant|core.sequence_counters|platform_admin:INSERT,SELECT,UPDATE
 grant|core.sessions|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.sessions|app_runtime:INSERT,SELECT,UPDATE
 grant|core.sessions|platform_admin:SELECT
+grant|core.tenant_entitlements|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.tenant_entitlements|app_runtime:SELECT
+grant|core.tenant_entitlements|platform_admin:DELETE,INSERT,SELECT
 grant|core.tenant_permissions|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.tenant_permissions|app_runtime:SELECT
 grant|core.tenant_permissions|platform_admin:DELETE,INSERT,SELECT
+grant|core.tenant_subscriptions|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.tenant_subscriptions|app_runtime:SELECT
+grant|core.tenant_subscriptions|platform_admin:INSERT,SELECT,UPDATE
 grant|core.tenants|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.tenants|app_runtime:SELECT
 grant|core.tenants|platform_admin:INSERT,SELECT,UPDATE
@@ -152,6 +201,8 @@ policy|core.outbox_messages.platform_admin_all|ALL roles=platform_admin
 policy|core.outbox_messages.relay_mark|UPDATE roles=app_relay
 policy|core.outbox_messages.relay_read|SELECT roles=app_relay
 policy|core.outbox_messages.tenant_isolation|ALL roles=app_runtime
+policy|core.platform_invoices.platform_admin_all|ALL roles=platform_admin
+policy|core.platform_invoices.tenant_isolation|ALL roles=app_runtime
 policy|core.refresh_tokens.tenant_isolation|ALL roles=app_runtime
 policy|core.role_assignment_branches.platform_admin_read|SELECT roles=platform_admin
 policy|core.role_assignment_branches.tenant_isolation|ALL roles=app_runtime
@@ -169,8 +220,12 @@ policy|core.sequence_counters.platform_admin_all|ALL roles=platform_admin
 policy|core.sequence_counters.tenant_isolation|ALL roles=app_runtime
 policy|core.sessions.platform_admin_read|SELECT roles=platform_admin
 policy|core.sessions.tenant_isolation|ALL roles=app_runtime
+policy|core.tenant_entitlements.platform_admin_all|ALL roles=platform_admin
+policy|core.tenant_entitlements.tenant_isolation|ALL roles=app_runtime
 policy|core.tenant_permissions.platform_admin_all|ALL roles=platform_admin
 policy|core.tenant_permissions.tenant_isolation|ALL roles=app_runtime
+policy|core.tenant_subscriptions.platform_admin_all|ALL roles=platform_admin
+policy|core.tenant_subscriptions.tenant_isolation|ALL roles=app_runtime
 policy|core.tenants.platform_admin_all|ALL roles=platform_admin
 policy|core.tenants.tenant_isolation|SELECT roles=app_runtime
 policy|core.user_credentials.tenant_isolation|ALL roles=app_runtime
@@ -186,6 +241,11 @@ rls|core.mfa_factors|enabled=true forced=true
 rls|core.mobile_devices|enabled=true forced=true
 rls|core.outbox_messages|enabled=true forced=true
 rls|core.permissions|enabled=false forced=false
+rls|core.plan_entitlements|enabled=false forced=false
+rls|core.plan_permissions|enabled=false forced=false
+rls|core.plans|enabled=false forced=false
+rls|core.platform_counters|enabled=false forced=false
+rls|core.platform_invoices|enabled=true forced=true
 rls|core.refresh_tokens|enabled=true forced=true
 rls|core.role_assignment_branches|enabled=true forced=true
 rls|core.role_assignments|enabled=true forced=true
@@ -193,7 +253,9 @@ rls|core.role_permissions|enabled=true forced=true
 rls|core.roles|enabled=true forced=true
 rls|core.sequence_counters|enabled=true forced=true
 rls|core.sessions|enabled=true forced=true
+rls|core.tenant_entitlements|enabled=true forced=true
 rls|core.tenant_permissions|enabled=true forced=true
+rls|core.tenant_subscriptions|enabled=true forced=true
 rls|core.tenants|enabled=true forced=true
 rls|core.user_credentials|enabled=true forced=true
 rls|core.users|enabled=true forced=true
@@ -204,6 +266,7 @@ sequence-or-index|core.domain_event_registry_pkey|CREATE UNIQUE INDEX domain_eve
 sequence-or-index|core.mfa_one_confirmed_idx|CREATE UNIQUE INDEX mfa_one_confirmed_idx ON core.mfa_factors USING btree (tenant_id, user_id) WHERE (confirmed_at IS NOT NULL)
 sequence-or-index|core.outbox_pending_idx|CREATE INDEX outbox_pending_idx ON core.outbox_messages USING btree (available_at) WHERE (published_at IS NULL)
 sequence-or-index|core.role_assignments_live_tenant_uq|CREATE UNIQUE INDEX role_assignments_live_tenant_uq ON core.role_assignments USING btree (tenant_id, user_id, role_id) WHERE ((scope_kind = 'TENANT'::text) AND (status = ANY (ARRAY['PENDING'::text, 'ACTIVE'::text])))
+sequence-or-index|core.tenant_subscriptions_live_uq|CREATE UNIQUE INDEX tenant_subscriptions_live_uq ON core.tenant_subscriptions USING btree (tenant_id) WHERE (status <> 'CANCELLED'::text)
 sequence-or-index|core.users_tenant_email_uq|CREATE UNIQUE INDEX users_tenant_email_uq ON core.users USING btree (tenant_id, email) WHERE (email IS NOT NULL)
 sequence-or-index|core.users_tenant_phone_uq|CREATE UNIQUE INDEX users_tenant_phone_uq ON core.users USING btree (tenant_id, phone_e164) WHERE (phone_e164 IS NOT NULL)
 trigger|core.approval_policies.approval_policies_tenant_immutable|CREATE TRIGGER approval_policies_tenant_immutable BEFORE UPDATE ON core.approval_policies FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
@@ -217,6 +280,12 @@ trigger|core.mfa_factors.mfa_factors_touch|CREATE TRIGGER mfa_factors_touch BEFO
 trigger|core.mobile_devices.mobile_devices_tenant_immutable|CREATE TRIGGER mobile_devices_tenant_immutable BEFORE UPDATE ON core.mobile_devices FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.mobile_devices.mobile_devices_touch|CREATE TRIGGER mobile_devices_touch BEFORE UPDATE ON core.mobile_devices FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.outbox_messages.outbox_tenant_immutable|CREATE TRIGGER outbox_tenant_immutable BEFORE UPDATE ON core.outbox_messages FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.plans.plans_immutable_fields|CREATE TRIGGER plans_immutable_fields BEFORE UPDATE ON core.plans FOR EACH ROW EXECUTE FUNCTION core.plans_immutable()
+trigger|core.plans.plans_touch|CREATE TRIGGER plans_touch BEFORE UPDATE ON core.plans FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
+trigger|core.platform_invoices.platform_invoices_delete_guard|CREATE TRIGGER platform_invoices_delete_guard BEFORE DELETE ON core.platform_invoices FOR EACH ROW EXECUTE FUNCTION core.platform_invoices_delete_guard()
+trigger|core.platform_invoices.platform_invoices_guard|CREATE TRIGGER platform_invoices_guard BEFORE INSERT OR UPDATE ON core.platform_invoices FOR EACH ROW EXECUTE FUNCTION core.platform_invoices_guard()
+trigger|core.platform_invoices.platform_invoices_tenant_immutable|CREATE TRIGGER platform_invoices_tenant_immutable BEFORE UPDATE ON core.platform_invoices FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.platform_invoices.platform_invoices_touch|CREATE TRIGGER platform_invoices_touch BEFORE UPDATE ON core.platform_invoices FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.refresh_tokens.refresh_tokens_tenant_immutable|CREATE TRIGGER refresh_tokens_tenant_immutable BEFORE UPDATE ON core.refresh_tokens FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.role_assignment_branches.role_assignment_branches_guard|CREATE TRIGGER role_assignment_branches_guard BEFORE INSERT ON core.role_assignment_branches FOR EACH ROW EXECUTE FUNCTION core.role_assignment_branches_guard()
 trigger|core.role_assignment_branches.role_assignment_branches_tenant_immutable|CREATE TRIGGER role_assignment_branches_tenant_immutable BEFORE UPDATE ON core.role_assignment_branches FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
@@ -231,7 +300,11 @@ trigger|core.roles.roles_touch|CREATE TRIGGER roles_touch BEFORE UPDATE ON core.
 trigger|core.sequence_counters.sequence_counters_touch|CREATE TRIGGER sequence_counters_touch BEFORE UPDATE ON core.sequence_counters FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.sessions.sessions_tenant_immutable|CREATE TRIGGER sessions_tenant_immutable BEFORE UPDATE ON core.sessions FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.sessions.sessions_touch|CREATE TRIGGER sessions_touch BEFORE UPDATE ON core.sessions FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
+trigger|core.tenant_entitlements.tenant_entitlements_tenant_immutable|CREATE TRIGGER tenant_entitlements_tenant_immutable BEFORE UPDATE ON core.tenant_entitlements FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.tenant_permissions.tenant_permissions_tenant_immutable|CREATE TRIGGER tenant_permissions_tenant_immutable BEFORE UPDATE ON core.tenant_permissions FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.tenant_subscriptions.tenant_subscriptions_guard|CREATE TRIGGER tenant_subscriptions_guard BEFORE INSERT OR UPDATE ON core.tenant_subscriptions FOR EACH ROW EXECUTE FUNCTION core.tenant_subscriptions_guard()
+trigger|core.tenant_subscriptions.tenant_subscriptions_tenant_immutable|CREATE TRIGGER tenant_subscriptions_tenant_immutable BEFORE UPDATE ON core.tenant_subscriptions FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.tenant_subscriptions.tenant_subscriptions_touch|CREATE TRIGGER tenant_subscriptions_touch BEFORE UPDATE ON core.tenant_subscriptions FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.tenants.tenants_touch|CREATE TRIGGER tenants_touch BEFORE UPDATE ON core.tenants FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.user_credentials.user_credentials_tenant_immutable|CREATE TRIGGER user_credentials_tenant_immutable BEFORE UPDATE ON core.user_credentials FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.user_credentials.user_credentials_touch|CREATE TRIGGER user_credentials_touch BEFORE UPDATE ON core.user_credentials FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()

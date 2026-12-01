@@ -44,7 +44,7 @@ BEGIN
     JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'core'
    WHERE c.relkind = 'r'
      AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped)
-     AND c.relname NOT IN ('tenants', 'domain_event_registry', 'permissions');
+     AND c.relname NOT IN ('tenants', 'domain_event_registry', 'permissions', 'plans', 'plan_entitlements', 'plan_permissions', 'platform_counters');
   PERFORM tt.assert(extra IS NULL, 'S03 no unexpected table without tenant_id' || coalesce(' (UNEXPECTED: ' || extra || ')', ''));
 END $$;
 

@@ -275,7 +275,7 @@ BEGIN; SET LOCAL ROLE app_runtime;
 SELECT tt.expect_sqlstate(format($q$SELECT core.has_permission(%L, 'branch.read', NULL)$q$, :'OWN1'), '42501', 'AZ-09u the check raises when there is no tenant context');
 COMMIT;
 
--- ================================================================ AZ-11 sensitive roles: three different people, an approval policy, the right permissions (M-06)
+-- ================================================================ AZ-11 sensitive roles: two different people at least (owner decision 3, 0008), an approval policy, the right permissions (M-06)
 BEGIN; SET LOCAL ROLE app_runtime; SELECT core.set_tenant(:'A');
 INSERT INTO core.role_assignments (id, tenant_id, user_id, role_id, scope_kind, assigned_by) VALUES (:'AS_ACC', :'A', :'ACC', :'r_acc', 'TENANT', :'OWN1');
 SELECT tt.expect_sqlstate(format($q$UPDATE core.role_assignments SET status = 'ACTIVE', decided_by = %L, decided_at = now() WHERE id = %L$q$, :'OWN1', :'AS_ACC'), '23000', 'AZ-11a the proposer cannot approve their own sensitive assignment');
@@ -285,7 +285,9 @@ SELECT tt.expect_sqlstate(format($q$UPDATE core.role_assignments SET status = 'A
 INSERT INTO core.role_assignments (id, tenant_id, user_id, role_id, scope_kind, assigned_by) VALUES (:'AS_ACC2', :'A', :'SAL', :'r_acc', 'TENANT', :'MGR');
 SELECT tt.expect_sqlstate(format($q$UPDATE core.role_assignments SET status = 'ACTIVE', decided_by = %L, decided_at = now() WHERE id = %L$q$, :'OWN2', :'AS_ACC2'), '42501', 'AZ-11e a proposer without role.assign_sensitive is refused even with an owner approving');
 INSERT INTO core.role_assignments (id, tenant_id, user_id, role_id, scope_kind, assigned_by) VALUES (:'AS_ACC3', :'A', :'OWN1', :'r_acc', 'TENANT', :'OWN1');
-SELECT tt.expect_sqlstate(format($q$UPDATE core.role_assignments SET status = 'ACTIVE', decided_by = %L, decided_at = now() WHERE id = %L$q$, :'OWN2', :'AS_ACC3'), '23000', 'AZ-11f nobody nominates themselves for a sensitive role');
+-- owner decision 3 (migration 0008): the proposer may be the assignee when a different person approves (two people at least)
+UPDATE core.role_assignments SET status = 'ACTIVE', decided_by = :'OWN2', decided_at = now() WHERE id = :'AS_ACC3';
+SELECT tt.assert((SELECT status FROM core.role_assignments WHERE id = :'AS_ACC3') = 'ACTIVE', 'AZ-11f V1: a proposer who is also the assignee is accepted when a different person approves');
 SELECT tt.assert(NOT core.has_permission(:'ACC', 'audit.read', NULL), 'AZ-11g until approved the accountant holds nothing');
 UPDATE core.role_assignments SET status = 'ACTIVE', decided_by = :'OWN2', decided_at = now() WHERE id = :'AS_ACC';
 SELECT tt.assert(core.has_permission(:'ACC', 'audit.read', NULL), 'AZ-11h a second authorised person approves and the accountant role applies');
