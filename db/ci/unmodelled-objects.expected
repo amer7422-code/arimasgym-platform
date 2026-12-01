@@ -1,3 +1,4 @@
+check|core.approval_policies.approval_policies_distinct_check|CHECK ((action_permission <> approver_permission))
 check|core.audit_log.audit_log_action_check|CHECK ((action ~ '^[a-z0-9_.]{3,120}$'::text))
 check|core.audit_log.audit_log_actor_type_check|CHECK ((actor_type = ANY (ARRAY['USER'::text, 'DEVICE'::text, 'SYSTEM'::text, 'PLATFORM_ADMIN'::text])))
 check|core.branches.branches_check|CHECK (((name_ar IS NOT NULL) OR (name_en IS NOT NULL)))
@@ -22,7 +23,21 @@ check|core.mobile_devices.mobile_devices_public_key_check|CHECK ((octet_length(p
 check|core.outbox_messages.outbox_messages_attempts_check|CHECK ((attempts >= 0))
 check|core.outbox_messages.outbox_messages_event_type_check|CHECK ((event_type ~ '^[a-z_]+\.[a-z_]+\.[a-z_]+$'::text))
 check|core.outbox_messages.outbox_messages_event_version_check|CHECK ((event_version >= 1))
+check|core.permissions.permissions_code_check|CHECK ((code ~ '^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$'::text))
+check|core.permissions.permissions_description_check|CHECK ((length(btrim(description)) > 0))
 check|core.refresh_tokens.refresh_tokens_hash_check|CHECK ((octet_length(token_hash) = 32))
+check|core.role_assignments.role_assignments_decided_at_check|CHECK (((decided_by IS NULL) = (decided_at IS NULL)))
+check|core.role_assignments.role_assignments_decided_check|CHECK (((status = 'PENDING'::text) = (decided_by IS NULL)))
+check|core.role_assignments.role_assignments_principal_check|CHECK ((principal_type = 'STAFF'::text))
+check|core.role_assignments.role_assignments_revoked_at_check|CHECK (((revoked_by IS NULL) = (revoked_at IS NULL)))
+check|core.role_assignments.role_assignments_revoked_check|CHECK (((status = 'REVOKED'::text) = (revoked_by IS NOT NULL)))
+check|core.role_assignments.role_assignments_scope_kind_check|CHECK ((scope_kind = ANY (ARRAY['TENANT'::text, 'BRANCHES'::text])))
+check|core.role_assignments.role_assignments_status_check|CHECK ((status = ANY (ARRAY['PENDING'::text, 'ACTIVE'::text, 'REJECTED'::text, 'REVOKED'::text])))
+check|core.roles.roles_kind_check|CHECK ((kind = ANY (ARRAY['SYSTEM'::text, 'CUSTOM'::text])))
+check|core.roles.roles_name_check|CHECK ((((name_ar IS NOT NULL) AND (length(btrim(name_ar)) > 0)) OR ((name_en IS NOT NULL) AND (length(btrim(name_en)) > 0))))
+check|core.roles.roles_system_key_check|CHECK (((kind = 'SYSTEM'::text) = (system_key IS NOT NULL)))
+check|core.roles.roles_system_key_vocab_check|CHECK (((system_key IS NULL) OR (system_key = ANY (ARRAY['owner'::text, 'branch_manager'::text, 'reception'::text, 'trainer'::text, 'accountant'::text, 'sales'::text]))))
+check|core.roles.roles_system_sensitive_check|CHECK (((system_key IS NULL) OR ((system_key = ANY (ARRAY['owner'::text, 'accountant'::text])) = sensitive)))
 check|core.sequence_counters.sequence_counters_last_value_check|CHECK ((last_value >= 0))
 check|core.sequence_counters.sequence_counters_series_check|CHECK ((series ~ '^[a-z0-9_.]{1,64}$'::text))
 check|core.sessions.sessions_device_member_check|CHECK (((principal_type = 'MEMBER'::text) = (device_id IS NOT NULL)))
@@ -47,12 +62,22 @@ check|core.users.users_status_check|CHECK ((status = ANY (ARRAY['INVITED'::text,
 function|core.current_tenant_id()|secdef=false
 function|core.forbid_mutation()|secdef=false
 function|core.forbid_tenant_change()|secdef=false
+function|core.has_permission(p_user uuid, p_permission text, p_branch uuid)|secdef=false
+function|core.holds_for_assignment(p_user uuid, p_permission text, p_assignment uuid)|secdef=false
 function|core.next_sequence(p_series text)|secdef=false
+function|core.role_assignment_branches_guard()|secdef=false
+function|core.role_assignments_guard()|secdef=false
+function|core.role_permissions_guard()|secdef=false
+function|core.roles_immutable()|secdef=false
 function|core.rotate_refresh_token(p_old_hash bytea, p_new_hash bytea, p_new_expires timestamp with time zone)|secdef=false
+function|core.seed_system_roles(p_tenant uuid)|secdef=false
 function|core.set_tenant(p_tenant uuid)|secdef=false
 function|core.touch_updated_at()|secdef=false
 function|core.uuid_v7()|secdef=false
 function|core.validate_branch()|secdef=false
+grant|core.approval_policies|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.approval_policies|app_runtime:SELECT
+grant|core.approval_policies|platform_admin:DELETE,INSERT,SELECT
 grant|core.audit_log|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.audit_log|app_runtime:INSERT,SELECT
 grant|core.audit_log|platform_admin:INSERT,SELECT
@@ -77,14 +102,32 @@ grant|core.outbox_messages|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,
 grant|core.outbox_messages|app_relay:SELECT
 grant|core.outbox_messages|app_runtime:INSERT,SELECT
 grant|core.outbox_messages|platform_admin:SELECT
+grant|core.permissions|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.permissions|app_runtime:SELECT
+grant|core.permissions|platform_admin:SELECT
 grant|core.refresh_tokens|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.refresh_tokens|app_runtime:INSERT,SELECT
+grant|core.role_assignment_branches|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.role_assignment_branches|app_runtime:INSERT,SELECT
+grant|core.role_assignment_branches|platform_admin:SELECT
+grant|core.role_assignments|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.role_assignments|app_runtime:INSERT,SELECT
+grant|core.role_assignments|platform_admin:SELECT
+grant|core.role_permissions|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.role_permissions|app_runtime:DELETE,INSERT,SELECT
+grant|core.role_permissions|platform_admin:DELETE,INSERT,SELECT
+grant|core.roles|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.roles|app_runtime:INSERT,SELECT
+grant|core.roles|platform_admin:INSERT,SELECT,UPDATE
 grant|core.sequence_counters|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.sequence_counters|app_runtime:INSERT,SELECT,UPDATE
 grant|core.sequence_counters|platform_admin:INSERT,SELECT,UPDATE
 grant|core.sessions|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.sessions|app_runtime:INSERT,SELECT,UPDATE
 grant|core.sessions|platform_admin:SELECT
+grant|core.tenant_permissions|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.tenant_permissions|app_runtime:SELECT
+grant|core.tenant_permissions|platform_admin:DELETE,INSERT,SELECT
 grant|core.tenants|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.tenants|app_runtime:SELECT
 grant|core.tenants|platform_admin:INSERT,SELECT,UPDATE
@@ -93,6 +136,8 @@ grant|core.user_credentials|app_runtime:INSERT,SELECT,UPDATE
 grant|core.users|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.users|app_runtime:INSERT,SELECT,UPDATE
 grant|core.users|platform_admin:SELECT
+policy|core.approval_policies.platform_admin_all|ALL roles=platform_admin
+policy|core.approval_policies.tenant_isolation|ALL roles=app_runtime
 policy|core.audit_log.platform_admin_all|ALL roles=platform_admin
 policy|core.audit_log.tenant_isolation|ALL roles=app_runtime
 policy|core.branches.platform_admin_all|ALL roles=platform_admin
@@ -108,15 +153,30 @@ policy|core.outbox_messages.relay_mark|UPDATE roles=app_relay
 policy|core.outbox_messages.relay_read|SELECT roles=app_relay
 policy|core.outbox_messages.tenant_isolation|ALL roles=app_runtime
 policy|core.refresh_tokens.tenant_isolation|ALL roles=app_runtime
+policy|core.role_assignment_branches.platform_admin_read|SELECT roles=platform_admin
+policy|core.role_assignment_branches.tenant_isolation|ALL roles=app_runtime
+policy|core.role_assignments.platform_admin_read|SELECT roles=platform_admin
+policy|core.role_assignments.tenant_isolation|ALL roles=app_runtime
+policy|core.role_permissions.platform_admin_all|ALL roles=platform_admin
+policy|core.role_permissions.system_roles_locked_delete|DELETE roles=app_runtime
+policy|core.role_permissions.system_roles_locked_insert|INSERT roles=app_runtime
+policy|core.role_permissions.tenant_isolation|ALL roles=app_runtime
+policy|core.roles.platform_admin_all|ALL roles=platform_admin
+policy|core.roles.system_roles_locked_insert|INSERT roles=app_runtime
+policy|core.roles.system_roles_locked_update|UPDATE roles=app_runtime
+policy|core.roles.tenant_isolation|ALL roles=app_runtime
 policy|core.sequence_counters.platform_admin_all|ALL roles=platform_admin
 policy|core.sequence_counters.tenant_isolation|ALL roles=app_runtime
 policy|core.sessions.platform_admin_read|SELECT roles=platform_admin
 policy|core.sessions.tenant_isolation|ALL roles=app_runtime
+policy|core.tenant_permissions.platform_admin_all|ALL roles=platform_admin
+policy|core.tenant_permissions.tenant_isolation|ALL roles=app_runtime
 policy|core.tenants.platform_admin_all|ALL roles=platform_admin
 policy|core.tenants.tenant_isolation|SELECT roles=app_runtime
 policy|core.user_credentials.tenant_isolation|ALL roles=app_runtime
 policy|core.users.platform_admin_read|SELECT roles=platform_admin
 policy|core.users.tenant_isolation|ALL roles=app_runtime
+rls|core.approval_policies|enabled=true forced=true
 rls|core.audit_log|enabled=true forced=true
 rls|core.branches|enabled=true forced=true
 rls|core.domain_event_registry|enabled=false forced=false
@@ -125,9 +185,15 @@ rls|core.inbox_messages|enabled=true forced=true
 rls|core.mfa_factors|enabled=true forced=true
 rls|core.mobile_devices|enabled=true forced=true
 rls|core.outbox_messages|enabled=true forced=true
+rls|core.permissions|enabled=false forced=false
 rls|core.refresh_tokens|enabled=true forced=true
+rls|core.role_assignment_branches|enabled=true forced=true
+rls|core.role_assignments|enabled=true forced=true
+rls|core.role_permissions|enabled=true forced=true
+rls|core.roles|enabled=true forced=true
 rls|core.sequence_counters|enabled=true forced=true
 rls|core.sessions|enabled=true forced=true
+rls|core.tenant_permissions|enabled=true forced=true
 rls|core.tenants|enabled=true forced=true
 rls|core.user_credentials|enabled=true forced=true
 rls|core.users|enabled=true forced=true
@@ -137,8 +203,10 @@ role|platform_admin|super=false bypassrls=false login=false
 sequence-or-index|core.domain_event_registry_pkey|CREATE UNIQUE INDEX domain_event_registry_pkey ON core.domain_event_registry USING btree (event_type, version)
 sequence-or-index|core.mfa_one_confirmed_idx|CREATE UNIQUE INDEX mfa_one_confirmed_idx ON core.mfa_factors USING btree (tenant_id, user_id) WHERE (confirmed_at IS NOT NULL)
 sequence-or-index|core.outbox_pending_idx|CREATE INDEX outbox_pending_idx ON core.outbox_messages USING btree (available_at) WHERE (published_at IS NULL)
+sequence-or-index|core.role_assignments_live_tenant_uq|CREATE UNIQUE INDEX role_assignments_live_tenant_uq ON core.role_assignments USING btree (tenant_id, user_id, role_id) WHERE ((scope_kind = 'TENANT'::text) AND (status = ANY (ARRAY['PENDING'::text, 'ACTIVE'::text])))
 sequence-or-index|core.users_tenant_email_uq|CREATE UNIQUE INDEX users_tenant_email_uq ON core.users USING btree (tenant_id, email) WHERE (email IS NOT NULL)
 sequence-or-index|core.users_tenant_phone_uq|CREATE UNIQUE INDEX users_tenant_phone_uq ON core.users USING btree (tenant_id, phone_e164) WHERE (phone_e164 IS NOT NULL)
+trigger|core.approval_policies.approval_policies_tenant_immutable|CREATE TRIGGER approval_policies_tenant_immutable BEFORE UPDATE ON core.approval_policies FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.audit_log.audit_log_no_truncate|CREATE TRIGGER audit_log_no_truncate BEFORE TRUNCATE ON core.audit_log FOR EACH STATEMENT EXECUTE FUNCTION core.forbid_mutation()
 trigger|core.audit_log.audit_log_no_update_delete|CREATE TRIGGER audit_log_no_update_delete BEFORE DELETE OR UPDATE ON core.audit_log FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
 trigger|core.branches.branches_tenant_immutable|CREATE TRIGGER branches_tenant_immutable BEFORE UPDATE ON core.branches FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
@@ -150,9 +218,20 @@ trigger|core.mobile_devices.mobile_devices_tenant_immutable|CREATE TRIGGER mobil
 trigger|core.mobile_devices.mobile_devices_touch|CREATE TRIGGER mobile_devices_touch BEFORE UPDATE ON core.mobile_devices FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.outbox_messages.outbox_tenant_immutable|CREATE TRIGGER outbox_tenant_immutable BEFORE UPDATE ON core.outbox_messages FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.refresh_tokens.refresh_tokens_tenant_immutable|CREATE TRIGGER refresh_tokens_tenant_immutable BEFORE UPDATE ON core.refresh_tokens FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.role_assignment_branches.role_assignment_branches_guard|CREATE TRIGGER role_assignment_branches_guard BEFORE INSERT ON core.role_assignment_branches FOR EACH ROW EXECUTE FUNCTION core.role_assignment_branches_guard()
+trigger|core.role_assignment_branches.role_assignment_branches_tenant_immutable|CREATE TRIGGER role_assignment_branches_tenant_immutable BEFORE UPDATE ON core.role_assignment_branches FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.role_assignments.role_assignments_guard|CREATE TRIGGER role_assignments_guard BEFORE INSERT OR UPDATE ON core.role_assignments FOR EACH ROW EXECUTE FUNCTION core.role_assignments_guard()
+trigger|core.role_assignments.role_assignments_tenant_immutable|CREATE TRIGGER role_assignments_tenant_immutable BEFORE UPDATE ON core.role_assignments FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.role_assignments.role_assignments_touch|CREATE TRIGGER role_assignments_touch BEFORE UPDATE ON core.role_assignments FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
+trigger|core.role_permissions.role_permissions_guard|CREATE TRIGGER role_permissions_guard BEFORE INSERT ON core.role_permissions FOR EACH ROW EXECUTE FUNCTION core.role_permissions_guard()
+trigger|core.role_permissions.role_permissions_tenant_immutable|CREATE TRIGGER role_permissions_tenant_immutable BEFORE UPDATE ON core.role_permissions FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.roles.roles_immutable_fields|CREATE TRIGGER roles_immutable_fields BEFORE UPDATE ON core.roles FOR EACH ROW EXECUTE FUNCTION core.roles_immutable()
+trigger|core.roles.roles_tenant_immutable|CREATE TRIGGER roles_tenant_immutable BEFORE UPDATE ON core.roles FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.roles.roles_touch|CREATE TRIGGER roles_touch BEFORE UPDATE ON core.roles FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.sequence_counters.sequence_counters_touch|CREATE TRIGGER sequence_counters_touch BEFORE UPDATE ON core.sequence_counters FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.sessions.sessions_tenant_immutable|CREATE TRIGGER sessions_tenant_immutable BEFORE UPDATE ON core.sessions FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.sessions.sessions_touch|CREATE TRIGGER sessions_touch BEFORE UPDATE ON core.sessions FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
+trigger|core.tenant_permissions.tenant_permissions_tenant_immutable|CREATE TRIGGER tenant_permissions_tenant_immutable BEFORE UPDATE ON core.tenant_permissions FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.tenants.tenants_touch|CREATE TRIGGER tenants_touch BEFORE UPDATE ON core.tenants FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.user_credentials.user_credentials_tenant_immutable|CREATE TRIGGER user_credentials_tenant_immutable BEFORE UPDATE ON core.user_credentials FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.user_credentials.user_credentials_touch|CREATE TRIGGER user_credentials_touch BEFORE UPDATE ON core.user_credentials FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
