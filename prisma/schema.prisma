@@ -60,6 +60,8 @@ model Tenant {
   persons                Person[]
   personMerges           PersonMerge[]
   consentRecords         ConsentRecord[]
+  personMergeOperations     PersonMergeOperation[]
+  personMergeRelationships  PersonMergeRelationship[]
 
   @@map("tenants")
   @@schema("core")
@@ -212,6 +214,7 @@ model User {
   proposedRoleAssignments RoleAssignment[] @relation("AssignmentProposer")
   personMerges            PersonMerge[]
   consentRecords          ConsentRecord[]
+  proposedMergeOperations PersonMergeOperation[] @relation("OperationProposer")
 
   @@unique([tenantId, id])
   @@unique([tenantId, id, principalType])
@@ -596,6 +599,8 @@ model Person {
   survivorMerges PersonMerge[]   @relation("MergeSurvivor")
   mergedMerges   PersonMerge[]   @relation("MergeMerged")
   consentRecords ConsentRecord[]
+  sourceOperations PersonMergeOperation[] @relation("OperationSource")
+  targetOperations PersonMergeOperation[] @relation("OperationTarget")
 
   @@unique([tenantId, id])
   @@map("persons")
@@ -616,7 +621,7 @@ model PersonMerge {
   merged   Person @relation("MergeMerged", fields: [tenantId, mergedId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   actor    User   @relation(fields: [tenantId, mergedBy], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
 
-  @@unique([tenantId, mergedId])
+  @@unique([tenantId, id])
   @@map("person_merges")
   @@schema("core")
 }
@@ -638,5 +643,80 @@ model ConsentRecord {
 
   @@index([tenantId, personId, purpose, decidedAt(sort: Desc), id(sort: Desc)], map: "consent_records_latest_idx")
   @@map("consent_records")
+  @@schema("core")
+}
+
+// ---- 1C-4: person relationship registry and the three-person merge workflow. Migrations 0012-0014 are the source of truth (ADR-29).
+// The registry is platform-defined and has no tenant (read-only for the runtime). Not modelled, pinned as DropForeignKey like role_assignments.decided_by
+// (optional composite foreign keys with a required tenant_id): person_merge_operations approved_by, executed_by, reversed_by and merge_id.
+// Partial unique indexes (person_merge_ops_open_source_uq, person_merge_ops_live_source_uq), CHECK constraints and triggers are not expressible here.
+model PersonRelationshipRegistry {
+  id             String   @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  refSchema      String   @map("ref_schema")
+  refTable       String   @map("ref_table")
+  refColumn      String   @map("ref_column")
+  pkColumn       String   @default("id") @map("pk_column")
+  classification String
+  handling       String
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  relationships PersonMergeRelationship[]
+
+  @@unique([refSchema, refTable, refColumn], map: "person_relationship_registry_ref_schema_ref_table_ref_colum_key")
+  @@map("person_relationship_registry")
+  @@schema("core")
+}
+
+model PersonMergeOperation {
+  id                    String    @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  tenantId              String    @map("tenant_id") @db.Uuid
+  sourcePersonId        String    @map("source_person_id") @db.Uuid
+  targetPersonId        String    @map("target_person_id") @db.Uuid
+  reason                String
+  idempotencyKey        String    @map("idempotency_key")
+  status                String    @default("PROPOSED")
+  proposedBy            String    @map("proposed_by") @db.Uuid
+  proposedAt            DateTime  @default(now()) @map("proposed_at") @db.Timestamptz(6)
+  approvedBy            String?   @map("approved_by") @db.Uuid
+  approvedAt            DateTime? @map("approved_at") @db.Timestamptz(6)
+  approvalFingerprint   String?   @map("approval_fingerprint")
+  executedBy            String?   @map("executed_by") @db.Uuid
+  executedAt            DateTime? @map("executed_at") @db.Timestamptz(6)
+  mergeId               String?   @map("merge_id") @db.Uuid
+  reversedBy            String?   @map("reversed_by") @db.Uuid
+  reversedAt            DateTime? @map("reversed_at") @db.Timestamptz(6)
+  reversalReason        String?   @map("reversal_reason")
+  reversalBlockedReason String?   @map("reversal_blocked_reason")
+  reversalBlockedAt     DateTime? @map("reversal_blocked_at") @db.Timestamptz(6)
+  invalidatedReason     String?   @map("invalidated_reason")
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant        Tenant                    @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  source        Person                    @relation("OperationSource", fields: [tenantId, sourcePersonId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  target        Person                    @relation("OperationTarget", fields: [tenantId, targetPersonId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  proposer      User                      @relation("OperationProposer", fields: [tenantId, proposedBy], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  relationships PersonMergeRelationship[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, idempotencyKey])
+  @@map("person_merge_operations")
+  @@schema("core")
+}
+
+model PersonMergeRelationship {
+  id            String    @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  operationId   String    @map("operation_id") @db.Uuid
+  registryId    String    @map("registry_id") @db.Uuid
+  rowId         String    @map("row_id") @db.Uuid
+  transferredAt DateTime  @default(now()) @map("transferred_at") @db.Timestamptz(6)
+  restoredAt    DateTime? @map("restored_at") @db.Timestamptz(6)
+
+  tenant    Tenant                     @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  operation PersonMergeOperation       @relation(fields: [tenantId, operationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  registry  PersonRelationshipRegistry @relation(fields: [registryId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, operationId, registryId, rowId], map: "person_merge_relationships_tenant_id_operation_id_registry__key")
+  @@map("person_merge_relationships")
   @@schema("core")
 }

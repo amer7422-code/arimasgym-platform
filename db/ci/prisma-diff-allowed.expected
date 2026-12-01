@@ -5,6 +5,18 @@ ALTER TABLE "audit_log" DROP CONSTRAINT "audit_log_tenant_id_branch_id_fkey";
 ALTER TABLE "outbox_messages" DROP CONSTRAINT "outbox_messages_tenant_id_branch_id_fkey";
 
 -- DropForeignKey
+ALTER TABLE "person_merge_operations" DROP CONSTRAINT "person_merge_operations_tenant_id_approved_by_fkey";
+
+-- DropForeignKey
+ALTER TABLE "person_merge_operations" DROP CONSTRAINT "person_merge_operations_tenant_id_executed_by_fkey";
+
+-- DropForeignKey
+ALTER TABLE "person_merge_operations" DROP CONSTRAINT "person_merge_operations_tenant_id_merge_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "person_merge_operations" DROP CONSTRAINT "person_merge_operations_tenant_id_reversed_by_fkey";
+
+-- DropForeignKey
 ALTER TABLE "persons" DROP CONSTRAINT "persons_tenant_id_merged_into_fkey";
 
 -- DropForeignKey

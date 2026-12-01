@@ -22,6 +22,9 @@ done
 echo "== tests/50_sequence_concurrency.sh" >>"$OUT"
 bash tests/50_sequence_concurrency.sh >>"$OUT" 2>&1 || { echo "FAILED in concurrency test"; tail -15 "$OUT"; exit 1; }
 
+echo "== tests/51_person_merge_concurrency.sh" >>"$OUT"
+bash tests/51_person_merge_concurrency.sh >>"$OUT" 2>&1 || { echo "FAILED in person merge concurrency test"; tail -15 "$OUT"; exit 1; }
+
 pass=$(grep -c 'PASS:' "$OUT" || true)
 fail=$(grep -c 'TEST FAILED' "$OUT" || true)
 echo "RESULT: $pass assertions passed, $fail failed  (full log: $OUT)"

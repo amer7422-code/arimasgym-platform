@@ -106,7 +106,7 @@ COMMIT;
 -- ================================================================ AZ-01 isolation
 BEGIN; SET LOCAL ROLE app_runtime; SELECT core.set_tenant(:'A');
 SELECT tt.assert((SELECT count(*) FROM core.roles) = 6 AND (SELECT bool_and(tenant_id = :'A'::uuid) FROM core.roles), 'AZ-01a tenant A sees only its six system roles');
-SELECT tt.assert((SELECT count(*) FROM core.role_assignments) = 2 AND (SELECT count(*) FROM core.approval_policies) = 1 AND (SELECT count(*) FROM core.tenant_permissions) = 10, 'AZ-01b tenant A sees its 2 assignments, 1 approval policy and a 10-code ceiling');
+SELECT tt.assert((SELECT count(*) FROM core.role_assignments) = 2 AND (SELECT count(*) FROM core.approval_policies) = 1 AND (SELECT count(*) FROM core.tenant_permissions) = 11, 'AZ-01b tenant A sees its 2 assignments, 1 approval policy and an 11-code ceiling');
 SELECT tt.assert((SELECT bool_and(tenant_id = :'A'::uuid) FROM core.role_permissions) AND (SELECT count(*) FROM core.role_permissions) > 0, 'AZ-01c tenant A sees only its own role permissions');
 SELECT tt.expect_error(format($q$INSERT INTO core.roles (tenant_id, kind, name_en) VALUES (%L, 'CUSTOM', 'intruder')$q$, :'B'), 'AZ-01d tenant A cannot create a role in tenant B');
 COMMIT;
@@ -119,7 +119,7 @@ COMMIT;
 
 -- ================================================================ AZ-02 / AZ-03 the catalogue and the ceiling are read-only for the runtime
 BEGIN; SET LOCAL ROLE app_runtime; SELECT core.set_tenant(:'A');
-SELECT tt.assert((SELECT count(*) FROM core.permissions) = 11, 'AZ-02a app_runtime reads the 11-code day-one catalogue');
+SELECT tt.assert((SELECT count(*) FROM core.permissions) = 12, 'AZ-02a app_runtime reads the 12-code catalogue (day-one 11 + person.merge)');
 SELECT tt.expect_error($q$INSERT INTO core.permissions (code, description) VALUES ('x.y', 'forged')$q$, 'AZ-02b app_runtime cannot add a permission code');
 SELECT tt.expect_error($q$UPDATE core.permissions SET sensitive = false WHERE code = 'role.manage'$q$, 'AZ-02c app_runtime cannot make a permission non-sensitive');
 SELECT tt.expect_error('DELETE FROM core.permissions', 'AZ-02d app_runtime cannot delete permissions');
