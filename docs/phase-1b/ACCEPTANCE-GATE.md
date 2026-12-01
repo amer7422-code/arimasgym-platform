@@ -167,6 +167,8 @@ Run 46526276738 (6374361): PG-05 checks. Run 46528002733 (e0a1024): retry policy
 | 2026-12-01 | Dose 1C-2 built (run 46550505177, commit 16bb148). | Evidence submitted; not accepted. Applies provisionally while the gate is open. Open points listed under "Dose 1C-2 status". |
 | 2026-12-01 | **Owner (03:29):** 1C-2 outputs approved as V1 baseline. Department scope only TENANT/BRANCHES until D18; first-owner bootstrap is an application/onboarding follow-up (F-4); sensitive role needs two different people at least; no privilege escalation; 11 codes and 6 role sets adopted; ceiling populated in 1C-3; last-owner protection and test limits accepted, full review in 1C-9. "Start 1C-3 only." | Implemented by migration 0008. No gate item promoted; status line unchanged; R-02, R-04, R-05 not closed. |
 | 2026-12-01 | Dose 1C-3 and amendment 0008 built (run 46555162702, commit 9a38d38). | Evidence submitted; not accepted. Applies provisionally while the gate is open. Open points under "Dose 1C-3 status". |
+| 2026-12-01 | **Owner (03:54), binding addendum to 1C-4:** (A) proposer, approver and assignee of a sensitive role must be pairwise distinct, all four cases tested, enforcement layers covered, no exclusive reliance on mocked identities; (B) every claimed CI result needs run URL, run id, commit SHA, job results and counts, otherwise NOT RUN / UNAVAILABLE / LOCAL ONLY; (C) no scope expansion, no 1C-5 without explicit authorization. | **Supersedes the 03:29 reading that the assignee may be the proposer.** Implemented by migration 0010. No gate item promoted; status line unchanged. |
+| 2026-12-01 | Dose 1C-4 and amendment 0010 built (run 46558287893, commit c814b0f). | Evidence submitted; not accepted. Applies provisionally while the gate is open. Open points under "Dose 1C-4 status". |
 | 2026-11-30 | CI pins PgBouncer by package (`1.22.0` on `ubuntu-24.04`) and fails if the version differs; the base pipeline success is not read as closure of the gate (your instruction). | Evidence for PG-01..PG-04 submitted; PG-05..PG-07 not closed; status line unchanged. |
 
 ## Prerequisites before Phase 1C (answered and authorized 2026-12-01)
@@ -185,7 +187,7 @@ Satisfied earlier: the GitHub repository that runs CI (`amer7422-code/arimasgym-
 Limits and open points of 1C-2 (none promotes a gate item):
 - Department scope is **not built**: no department exists until D18 (1C-5). Only TENANT and BRANCHES scope exist (owner 03:29: accepted until D18).
 - No first-owner bootstrap for a new tenant yet; the tests insert the first owners with triggers disabled. Owner 03:29: an application/onboarding follow-up (F-4).
-- ~~A tenant with one owner cannot assign a sensitive role (three different people).~~ **Changed by migration 0008 (owner 03:29):** two different people at least; the proposer may be the assignee, and I kept "approver != assignee".
+- ~~A tenant with one owner cannot assign a sensitive role (three different people).~~ **Changed by migration 0008 (owner 03:29):** two different people at least; the proposer may be the assignee, and I kept "approver != assignee". **Superseded by migration 0010 (owner addendum 03:54):** for a sensitive role proposer, approver and assignee must now be pairwise distinct; the "proposer may be the assignee" part of the 03:29 reading no longer holds.
 - ~~No no-escalation rule.~~ **Added by migration 0008 (owner 03:29):** the proposer must hold every permission of the role over the whole scope. No exception list exists; adding permissions to a custom role through `role.manage` is not covered.
 - The database cannot authenticate the actor: it checks what the named assigner/approver holds, not that the caller is that person. Writing role-change audit rows is the application's duty.
 - The permission catalogue (11 codes) and the six system-role permission sets were my proposal; the owner **adopted them as the V1 baseline (03:29)**. Ceiling rows are now written by `core.apply_subscription` (1C-3), called by `platform_admin`.
@@ -198,6 +200,29 @@ Limits and open points of 1C-3 (none promotes a gate item):
 - `apply_subscription` is destructive by design: permissions the plan lacks are removed from every role of the tenant (foreign key cascade).
 - Not built: `PlatformPayment`, invoice lines, platform tax table (not in the 1C-3 row; the architecture decision names a payment object, so this is an open point for you). `platform_admin` can type an invoice number of the right shape by hand (duplicates refused, gaps not).
 - The escalation rule has no exception list (none was given) and does not cover `role.manage` on custom roles. "Approver != assignee" is my stricter reading of decision 3.
+
+**Dose 1C-4 (Person M-10, consent) and amendment 0010 status:** built; CI **ran and passed** (evidence block below). Migration `0010_core_authorization_three_person.sql` replaces `core.role_assignments_guard` (copy of the 0008 body plus the three-person checks). Migration `0011_core_person.sql`: `core.persons`, `core.person_merges` (append-only), `core.consent_records` (append-only), `normalize_phone_e164`, `find_person_by_phone`, `merge_persons`, `has_consent`, guards, RLS forced, no grant to `platform_admin`. Tests: `49_authorization_three_person.sql` (AZ-17a..AZ-17g, 13 assertions), `49_person_consent.sql` (PC-01..PC-06); AZ-11f changed from "accepted" to "refused" because the 0008 rule it asserted is superseded.
+**Addendum A, case by case (all against real rows and real triggers, no mocked identities):** proposer = approver refused (AZ-17a, a2); approver = assignee refused (AZ-17b, b2); proposer = assignee refused at INSERT for a system role and a custom sensitive role (AZ-17c, c2, c3) and at approval for a row that already exists (AZ-17d, d2); three distinct people accepted and the permission becomes effective (AZ-17e); three distinct people but an approver without `role.approve_sensitive` refused (AZ-17f); a non-sensitive role keeps the old rule (AZ-17g). Mutation check done locally: without 0010 the suite fails at AZ-11f.
+**Enforcement layers:** the database guard trigger is the **only** layer that exists. There is no application layer yet (F-5), so nothing authenticates who is calling; the guard checks the identities that are named in the row. Addendum A's "relevant layers" is therefore met for the layer that exists, and the application layer stays an open point.
+**CI evidence for this dose (addendum B), read from GitHub, not inferred:**
+| Field | Value |
+|---|---|
+| Workflow / run | `db-ci`, run id **46558287893**, https://github.com/amer7422-code/arimasgym-platform/actions/runs/46558287893 |
+| Commit SHA | `c814b0ff18c657d2005cbcf42b84dae6d8f0c096` (event: push, 2026-12-01T02:04:35Z) |
+| Jobs | 1 job, `db`: completed / success |
+| Steps | 23 total: 23 success, 0 failed, 0 skipped |
+| SQL suite | `RESULT: 573 assertions passed, 0 failed` printed three times (direct, PgBouncer pool 1, pool 2); the suite has no skip concept, so skipped = none reported |
+| Prisma | `prisma validate` and `generate` passed (log: "The schema ... is valid", "Generated Prisma Client (v6.19.3)"); integration and fault tests ran (their per-mode pass/skip lines are in the log, not re-tabulated here) |
+| PG-05 | PG05-1 11 files applied / 11 re-run skipped; PG05-2 pooled run accepted, schema identical; PG05-3 only the pinned differences (now 6 entries, one added: `persons_tenant_id_merged_into_fkey`); PG05-4 inventory equals the pinned list (351 lines); PG05-4b 350 of 351 mapped to named tests, 1 uncovered (the earlier `outbox_pending_idx`); summary PASS |
+Earlier numbers for this dose (573 on PostgreSQL 16.15 on the build machine) were **LOCAL ONLY**. The CI run is the evidence; neither is a gate closure.
+Limits and open points of 1C-4 (none promotes a gate item):
+- No permission code exists for merging persons (the 11-code catalogue is the V1 baseline). `merge_persons` checks only that the actor is an ACTIVE staff user; who may call it is the application's duty. **Owner decision needed:** add `person.merge` (and read/manage codes)?
+- Unmerge is not built: a merged row is immutable and kept, so a later audited action can reverse it.
+- Repointing of role-specific records on merge belongs to D04, D05, D14, D18 (not built); the merged person's consent is deliberately **not** inherited by the survivor.
+- The consent purpose catalogue is open (only a code format is enforced). There is no link from `users` to a person. Concurrent merges are guarded by ordered row locks but a concurrency test was not written.
+- Creating or editing a person is not audited by the database; the merge is (`person.merged` in `audit_log`). Application-layer auditing is F-5.
+- `persons.merged_into` is an optional composite FK and is not modelled in Prisma (same limit as `decided_by`); it is pinned as a DropForeignKey. The partial unique phone index is not visible to Prisma.
+- Not started: 1C-5 (no authorization given).
 
 ## Open follow-ups (recorded 2026-12-01, owner instruction: track them, do not block the sequence)
 | ID | Follow-up | Belongs to | State |

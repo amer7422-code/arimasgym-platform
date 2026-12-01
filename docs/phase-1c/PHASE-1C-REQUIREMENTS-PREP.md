@@ -1,6 +1,6 @@
-# Phase 1C Requirements Preparation (decisions answered; doses 1C-1..1C-3 built, 1C-4 onward not started)
+# Phase 1C Requirements Preparation (decisions answered; doses 1C-1..1C-4 built, 1C-5 onward not started)
 
-> **Status 2026-12-01:** "Proceed to Phase 1C" was received (00:53). Sections 2-4 below are the original preparation text, kept as the record of the questions; the owner's answers are in `docs/phase-1b/ACCEPTANCE-GATE.md` ("Prerequisites before Phase 1C") and `docs/PROJECT-LOG.md`. Doses 1C-1, 1C-2 and 1C-3 are built; **1C-4 onward has not started**. Nothing here is a decision unless the gate file or the log records it.
+> **Status 2026-12-01:** "Proceed to Phase 1C" was received (00:53). Sections 2-4 below are the original preparation text, kept as the record of the questions; the owner's answers are in `docs/phase-1b/ACCEPTANCE-GATE.md` ("Prerequisites before Phase 1C") and `docs/PROJECT-LOG.md`. Doses 1C-1, 1C-2, 1C-3 and 1C-4 are built; **1C-5 onward has not started** (no authorization given). Nothing here is a decision unless the gate file or the log records it.
 > Source of scope: `docs/phase-1a/H-phase-1b-1f-execution-plan.md` (doses 1C-1..1C-9) and the open-requirement register `docs/phase-1a/G-risks-and-missing-requirements.md`.
 
 ## 1. What Phase 1C contains (from the approved plan)
@@ -10,7 +10,7 @@
 | 1C-1 | D01 users, credentials, sessions, refresh tokens, MFA, mobile devices | token rotation and reuse tests |
 | 1C-2 | D03 roles, permissions, assignments, scope, approval policy | deny-by-default tests — **built, CI green (run 46550505177, commit 16bb148); outputs approved by the owner 2026-12-01 03:29 as V1 baseline; department scope waits for D18; amended by migration 0008 (two-person rule, no escalation)** |
 | 1C-3 | D02 tenant subscription, plan, entitlement, platform invoice (separate from tenant finance) | separation tests (no cross reads) — **built, CI green (run 46555162702, commit 9a38d38); submitted, not accepted; open points in the gate file ("Dose 1C-3 status")** |
-| 1C-4 | Person model (M-10) and consent tables | merge and uniqueness tests |
+| 1C-4 | Person model (M-10) and consent tables | merge and uniqueness tests — **built, CI green (run 46558287893, commit c814b0f); submitted, not accepted; open points in the gate file ("Dose 1C-4 status"); amended by migration 0010 (owner addendum 03:54: proposer, approver and assignee of a sensitive role pairwise distinct, superseding the 03:29 reading)** |
 | 1C-5 | D18 employee core | RLS and constraint tests |
 | 1C-6 | D24 resource core | overlap exclusion-constraint tests |
 | 1C-7 | file object metadata, tenant-scoped access | access tests |
