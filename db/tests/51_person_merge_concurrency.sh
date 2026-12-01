@@ -18,7 +18,7 @@ sess() { # actor, sql: one real transaction as app_runtime, tenant A, with the s
 BEGIN;
 SET LOCAL ROLE app_runtime;
 SELECT core.set_tenant('$A') \g /dev/null
-SELECT core.set_actor('$1') \g /dev/null
+SELECT tt.as_actor('$1') \g /dev/null
 $2
 COMMIT;
 EOF

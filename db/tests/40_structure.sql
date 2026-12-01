@@ -35,7 +35,7 @@ BEGIN
   PERFORM tt.assert(bad IS NULL, 'S02 each tenant table has an app_runtime policy with USING and WITH CHECK on current_tenant_id()' || coalesce(' (VIOLATORS: ' || bad || ')', ''));
 END $$;
 
--- S03 tables WITHOUT tenant_id are an explicit allow-list (tenants itself; the global event registry; the platform-defined permission catalogue; the platform-defined person relationship registry)
+-- S03 tables WITHOUT tenant_id are an explicit allow-list (tenants itself; the global event registry; the platform-defined permission catalogue; the platform-defined person relationship registry; the actor assertion verification keys, F-5, which no application role can read)
 DO $$
 DECLARE extra text;
 BEGIN
@@ -44,7 +44,7 @@ BEGIN
     JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'core'
    WHERE c.relkind = 'r'
      AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped)
-     AND c.relname NOT IN ('tenants', 'domain_event_registry', 'permissions', 'plans', 'plan_entitlements', 'plan_permissions', 'platform_counters', 'person_relationship_registry');
+     AND c.relname NOT IN ('tenants', 'domain_event_registry', 'permissions', 'plans', 'plan_entitlements', 'plan_permissions', 'platform_counters', 'person_relationship_registry', 'actor_assertion_keys');
   PERFORM tt.assert(extra IS NULL, 'S03 no unexpected table without tenant_id' || coalesce(' (UNEXPECTED: ' || extra || ')', ''));
 END $$;
 
@@ -63,11 +63,18 @@ BEGIN
   PERFORM tt.assert(bad IS NULL, 'S04 FKs between tenant tables are composite on tenant_id' || coalesce(' (VIOLATORS: ' || bad || ')', ''));
 END $$;
 
--- S05 no SECURITY DEFINER functions (they would run with the owner's rights and could bypass the model)
+-- S05 SECURITY DEFINER functions (they run with the owner's rights and could bypass the model): none, EXCEPT the exact set that F-5 (migration 0017)
+-- needs so that the verification secret stays unreadable to the runtime. Anything outside that set fails; every member must belong to app_migrator
+-- and carry a fixed search_path of pg_catalog, pg_temp. Adding a definer function is a security decision: change this list in the same commit.
 SELECT tt.assert(
-  (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-    WHERE n.nspname = 'core' AND p.prosecdef) = 0,
-  'S05 no SECURITY DEFINER functions in core');
+  (SELECT coalesce(string_agg(p.proname, ', ' ORDER BY p.proname), '') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'core' AND p.prosecdef)
+  = 'assume_actor, current_actor_id, person_operation_audit, record_actor_assertion_event, verified_actor, verify_actor_assertion',
+  'S05 SECURITY DEFINER functions in core are exactly the six F-5 identity and audit functions');
+SELECT tt.assert(
+  (SELECT bool_and(pg_get_userbyid(p.proowner) = 'app_migrator' AND p.proconfig @> ARRAY['search_path=pg_catalog, pg_temp'])
+     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'core' AND p.prosecdef),
+  'S05b every SECURITY DEFINER function is owned by app_migrator and has a fixed search_path (pg_catalog, pg_temp)');
 
 -- S06 all money/time types: no float columns in core
 SELECT tt.assert(

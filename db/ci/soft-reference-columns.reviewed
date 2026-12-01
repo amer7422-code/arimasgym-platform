@@ -6,6 +6,9 @@
 # db/ci/person_review_checks.sh fails when the catalogue has a candidate column (db/ci/soft_reference_candidates.sql) that is not listed here,
 # or when a listed column no longer exists, or when a line is malformed. Adding a line is the human review: it needs a reason, and a
 # PERSON_SOFT_REFERENCE needs a handling class chosen on purpose. The foreign-key guard (core.unregistered_person_references) does NOT see any of these.
+core.actor_assertion_events.claimed_actor_id|uuid|NOT_PERSON|-|the actor a presented assertion named (a users id, as claimed by the token, accepted or refused); never a Person
+core.actor_assertion_events.claimed_jti|uuid|NOT_PERSON|-|the one-time id of a presented assertion
+core.actor_assertion_uses.actor_id|uuid|NOT_PERSON|-|the verified actor of a spent assertion (a users id); never a Person
 core.audit_log.actor_id|uuid|NOT_PERSON|-|the acting principal (a users id or a system actor), never a Person
 core.audit_log.correlation_id|uuid|NOT_PERSON|-|request correlation id
 core.audit_log.details|jsonb|PERSON_SOFT_REFERENCE|IMMUTABLE_HISTORICAL|person merge and unmerge audit rows carry source_person_id, restored_person_id and operation ids here; audit_log is append-only and is never repointed by a merge

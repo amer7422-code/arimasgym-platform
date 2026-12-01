@@ -58,11 +58,11 @@ CREATE OR REPLACE FUNCTION tt.merge(p_survivor uuid, p_merged uuid, p_reason tex
 LANGUAGE plpgsql AS $$
 DECLARE v_op uuid; v_res text;
 BEGIN
-  PERFORM core.set_actor(p_proposer);
+  PERFORM tt.as_actor(p_proposer);
   v_op := core.person_merge_propose(p_merged, p_survivor, p_reason, 'tt-' || gen_random_uuid()::text);
-  PERFORM core.set_actor(p_approver);
+  PERFORM tt.as_actor(p_approver);
   PERFORM core.person_merge_approve(v_op);
-  PERFORM core.set_actor(p_executor);
+  PERFORM tt.as_actor(p_executor);
   v_res := core.person_merge_execute(v_op);
   IF v_res <> 'EXECUTED' THEN
     RAISE EXCEPTION 'tt.merge: execute returned %', v_res;
@@ -105,29 +105,29 @@ SELECT tt.assert((SELECT status FROM core.persons WHERE id = :'P2') = 'MERGED' A
 SELECT tt.assert((SELECT count(*) FROM core.person_merges WHERE id = :'mid' AND survivor_id = :'P1' AND merged_id = :'P2' AND merged_by = :'M3' AND reason = 'same person, second phone entry') = 1, 'PC-02c the merge record names survivor, merged person, executor and reason');
 SELECT tt.assert((SELECT count(*) FROM core.audit_log WHERE action = 'person.merged' AND resource_type = 'person' AND resource_id = :'P1' AND actor_id = :'M3' AND actor_type = 'USER' AND details->>'merged_id' = :'P2' AND details->>'merge_id' = :'mid' AND details->>'proposed_by' = :'M1' AND details->>'approved_by' = :'M2') = 1, 'PC-02d the merge wrote its audit row (executor, survivor, merged person, merge id, proposer, approver)');
 SELECT tt.assert((SELECT count(*) FROM core.persons) = 3, 'PC-02e nothing is deleted: the merged row is kept');
-SELECT core.set_actor(:'M1');
+SELECT tt.as_actor(:'M1');
 SELECT tt.expect_sqlstate(format($q$SELECT core.person_merge_propose(%L, %L, 'again', 'key-pc-02f-0001')$q$, :'P2', :'P3'), '23000', 'PC-02f a MERGED person cannot be proposed for merge again');
 SELECT tt.expect_sqlstate(format($q$SELECT core.person_merge_propose(%L, %L, 'wrong way round', 'key-pc-02g-0001')$q$, :'P3', :'P2'), '23000', 'PC-02g a MERGED person cannot be the survivor');
 SELECT tt.expect_sqlstate(format($q$SELECT core.person_merge_propose(%L, %L, 'self merge', 'key-pc-02h-0001')$q$, :'P3', :'P3'), '23000', 'PC-02h a person cannot be merged into itself');
 SELECT tt.expect_sqlstate(format($q$SELECT core.person_merge_propose(%L, '00000000-0000-7000-8000-0000000c0eff', 'ghost', 'key-pc-02i-0001')$q$, :'P3'), '23000', 'PC-02i an unknown person cannot be merged');
 SELECT tt.expect_sqlstate(format($q$SELECT core.person_merge_propose(%L, %L, 'ok reason', 'key-pc-02i2-001')$q$, :'P3', '00000000-0000-7000-8000-0000000c0eff'), '23000', 'PC-02i2 an unknown person cannot be the survivor either');
-SELECT core.set_actor(:'INV');
+SELECT tt.as_actor(:'INV');
 SELECT tt.expect_sqlstate(format($q$SELECT core.person_merge_propose(%L, %L, 'ok reason', 'key-pc-02j-0001')$q$, :'P1', :'P3'), '42501', 'PC-02j an INVITED user cannot propose a merge');
-SELECT core.set_actor(:'LCK');
+SELECT tt.as_actor(:'LCK');
 SELECT tt.expect_sqlstate(format($q$SELECT core.person_merge_propose(%L, %L, 'ok reason', 'key-pc-02k-0001')$q$, :'P1', :'P3'), '42501', 'PC-02k a LOCKED user cannot propose a merge');
-SELECT core.set_actor(:'DEL');
+SELECT tt.as_actor(:'DEL');
 SELECT tt.expect_sqlstate(format($q$SELECT core.person_merge_propose(%L, %L, 'ok reason', 'key-pc-02l-0001')$q$, :'P1', :'P3'), '42501', 'PC-02l a deleted user cannot propose a merge');
-SELECT core.set_actor(:'MEM');
+SELECT tt.as_actor(:'MEM');
 SELECT tt.expect_sqlstate(format($q$SELECT core.person_merge_propose(%L, %L, 'ok reason', 'key-pc-02m-0001')$q$, :'P1', :'P3'), '42501', 'PC-02m a member user cannot propose a merge (staff only)');
-SELECT core.set_actor(:'OWNB');
+SELECT tt.as_actor(:'OWNB');
 SELECT tt.expect_sqlstate(format($q$SELECT core.person_merge_propose(%L, %L, 'ok reason', 'key-pc-02n-0001')$q$, :'P1', :'P3'), '42501', 'PC-02n a user of another tenant cannot be the actor');
-SELECT core.set_actor(:'OWN1');
+SELECT tt.as_actor(:'OWN1');
 SELECT tt.expect_sqlstate(format($q$SELECT core.person_merge_propose(%L, %L, 'ok reason', 'key-pc-02n2-001')$q$, :'P1', :'P3'), '42501', 'PC-02n2 the tenant OWNER cannot merge: person.merge is not inferred from the owner role or from any other permission');
-SELECT core.set_actor(:'M5');
+SELECT tt.as_actor(:'M5');
 SELECT tt.expect_sqlstate(format($q$SELECT core.person_merge_propose(%L, %L, 'ok reason', 'key-pc-02n3-001')$q$, :'P1', :'P3'), '42501', 'PC-02n3 an ACTIVE staff user without person.merge cannot propose a merge');
-SELECT core.set_actor(:'MB');
+SELECT tt.as_actor(:'MB');
 SELECT tt.expect_sqlstate(format($q$SELECT core.person_merge_propose(%L, %L, 'ok reason', 'key-pc-02n4-001')$q$, :'P1', :'P3'), '42501', 'PC-02n4 person.merge held only for one branch does not allow a merge: persons belong to the whole tenant');
-SELECT core.set_actor(:'M1');
+SELECT tt.as_actor(:'M1');
 SELECT tt.expect_constraint(format($q$SELECT core.person_merge_propose(%L, %L, 'no', 'key-pc-02o-0001')$q$, :'P3', :'P1'), 'person_merge_ops_reason_check', 'PC-02o a merge needs a reason of at least three characters');
 SELECT tt.expect_constraint(format($q$SELECT core.person_merge_propose(%L, %L, 'ok reason', 'short')$q$, :'P3', :'P1'), 'person_merge_ops_key_check', 'PC-02o2 an idempotency key shorter than eight characters is refused');
 SELECT tt.assert((SELECT status FROM core.persons WHERE id = :'P3') = 'ACTIVE' AND (SELECT count(*) FROM core.person_merges) = 1 AND (SELECT count(*) FROM core.person_merge_operations) = 1, 'PC-02p every refused proposal left the person ACTIVE and wrote no operation and no merge record');
@@ -143,15 +143,15 @@ INSERT INTO core.persons (id, tenant_id, display_name) VALUES (:'P1', :'A', 'Ama
 SELECT tt.expect_sqlstate(format($q$UPDATE core.persons SET status = 'MERGED', merged_into = %L WHERE id = %L$q$, :'P1', :'P2'), '23000', 'PC-03a marking a person MERGED without an approved operation and a merge record is refused');
 SELECT tt.expect_sqlstate(format($q$INSERT INTO core.persons (tenant_id, display_name, status, merged_into) VALUES (%L, 'born merged', 'MERGED', %L)$q$, :'A', :'P1'), '23000', 'PC-03b a person cannot be created MERGED');
 -- a merge record without an approved operation is refused even for an actor that holds person.merge
-SELECT core.set_actor(:'M3');
+SELECT tt.as_actor(:'M3');
 SELECT tt.expect_sqlstate(format($q$INSERT INTO core.person_merges (tenant_id, survivor_id, merged_id, merged_by, reason) VALUES (%L, %L, %L, %L, 'record without an operation')$q$, :'A', :'P1', :'P2', :'M3'), '23000', 'PC-03c0 a direct merge record without an APPROVED operation is refused');
 SELECT tt.expect_sqlstate(format($q$INSERT INTO core.person_merges (tenant_id, survivor_id, merged_id, merged_by, reason) VALUES (%L, %L, %L, %L, 'actor is someone else')$q$, :'A', :'P1', :'P2', :'M4'), '42501', 'PC-03c1 a merge record naming an actor other than the session actor is refused');
 -- with an approved operation the record alone passes the row guard but cannot be committed (the person left ACTIVE): the deferred trigger refuses it
-SELECT core.set_actor(:'M1');
+SELECT tt.as_actor(:'M1');
 SELECT core.person_merge_propose(:'P2', :'P1', 'record without the state change', 'key-pc-03c-0001') AS op \gset
-SELECT core.set_actor(:'M2');
+SELECT tt.as_actor(:'M2');
 SELECT core.person_merge_approve(:'op');
-SELECT core.set_actor(:'M3');
+SELECT tt.as_actor(:'M3');
 INSERT INTO core.person_merges (tenant_id, survivor_id, merged_id, merged_by, reason) VALUES (:'A', :'P1', :'P2', :'M3', 'record without the state change');
 SELECT tt.expect_sqlstate('SET CONSTRAINTS ALL IMMEDIATE', '23000', 'PC-03c a merge record whose person is not MERGED is refused at commit time (deferred constraint trigger)');
 ROLLBACK;

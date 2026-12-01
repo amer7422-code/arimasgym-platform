@@ -74,7 +74,7 @@ jobs:
           npx prisma --version
 
       - name: Wrapper unit tests (mocked client)
-        run: npx tsx --test src/db/tenant-context.test.ts src/db/retry.test.ts
+        run: npx tsx --test src/db/tenant-context.test.ts src/db/retry.test.ts src/security/actor-assertion.test.ts
 
       - name: Prisma schema validates and client generates
         env:
@@ -88,7 +88,7 @@ jobs:
         run: >-
           npx tsc --noEmit --strict --skipLibCheck --allowImportingTsExtensions
           --target es2022 --module esnext --moduleResolution bundler --types node
-          src/db/tenant-context.ts src/db/retry.ts src/db/prisma-integration.test.ts src/db/prisma-fault.test.ts src/db/prisma-retry.test.ts src/db/prisma-commit-drop.test.ts
+          src/db/tenant-context.ts src/db/retry.ts src/db/prisma-integration.test.ts src/db/prisma-fault.test.ts src/db/prisma-retry.test.ts src/db/prisma-commit-drop.test.ts src/security/actor-assertion.ts src/security/actor-assertion.test.ts
 
       - name: Prepare migrated database and test login role (direct)
         run: db/ci/prepare_prisma_db.sh
@@ -144,6 +144,9 @@ jobs:
 
       - name: Person review checks (SQL-authoritative objects, soft Person references, negative proofs)
         run: db/ci/person_review_checks.sh
+
+      - name: Actor assertion interop (F-5, TypeScript issuer against the database verifier)
+        run: db/ci/actor_assertion_interop.sh
 
       - name: PgBouncer logs (warnings and errors only)
         if: always()

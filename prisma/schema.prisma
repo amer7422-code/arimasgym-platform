@@ -61,6 +61,8 @@ model Tenant {
   personMerges           PersonMerge[]
   consentRecords         ConsentRecord[]
   personMergeOperations     PersonMergeOperation[]
+  actorAssertionUses        ActorAssertionUse[]
+  actorAssertionEvents      ActorAssertionEvent[]
   personUnmergeOperations   PersonUnmergeOperation[]
   personMergeRelationships  PersonMergeRelationship[]
 
@@ -764,5 +766,52 @@ model PersonMergeRelationship {
 
   @@unique([tenantId, operationId, registryId, rowId], map: "person_merge_relationships_tenant_id_operation_id_registry__key")
   @@map("person_merge_relationships")
+  @@schema("core")
+}
+
+// ---- F-5: trusted actor identity (migration 0017 is the source of truth, ADR-29). The application role has NO access to actor_assertion_keys and
+// actor_assertion_uses and only SELECT on actor_assertion_events; these models exist so that the Prisma/SQL comparison stays clean, not so that the
+// application reads them. Never write to them from the application: only the SECURITY DEFINER functions do.
+// Not expressible here: CHECK constraints, append-only triggers, row-level security, the partial grants.
+model ActorAssertionKey {
+  kid       String    @id
+  secret    Bytes
+  status    String    @default("ACTIVE")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  retiredAt DateTime? @map("retired_at") @db.Timestamptz(6)
+
+  @@map("actor_assertion_keys")
+  @@schema("core")
+}
+
+model ActorAssertionUse {
+  jti        String               @id @db.Uuid
+  tenantId   String               @map("tenant_id") @db.Uuid
+  actorId    String               @map("actor_id") @db.Uuid
+  usedInXact Unsupported("xid8")  @default(dbgenerated("pg_current_xact_id()")) @map("used_in_xact")
+  usedAt     DateTime             @default(now()) @map("used_at") @db.Timestamptz(6)
+  expiresAt  DateTime             @map("expires_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("actor_assertion_uses")
+  @@schema("core")
+}
+
+model ActorAssertionEvent {
+  id             String   @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  outcome        String
+  reason         String
+  claimedActorId String?  @map("claimed_actor_id") @db.Uuid
+  claimedJti     String?  @map("claimed_jti") @db.Uuid
+  claimedKid     String?  @map("claimed_kid")
+  backendPid     Int      @default(dbgenerated("pg_backend_pid()")) @map("backend_pid")
+  occurredAt     DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([tenantId, occurredAt(sort: Desc)], map: "actor_assertion_events_tenant_time_idx")
+  @@map("actor_assertion_events")
   @@schema("core")
 }
