@@ -57,6 +57,9 @@ model Tenant {
   subscriptions          TenantSubscription[]
   tenantEntitlements     TenantEntitlement[]
   platformInvoices       PlatformInvoice[]
+  persons                Person[]
+  personMerges           PersonMerge[]
+  consentRecords         ConsentRecord[]
 
   @@map("tenants")
   @@schema("core")
@@ -207,6 +210,8 @@ model User {
   mfaFactors    MfaFactor[]
   roleAssignments         RoleAssignment[] @relation("AssignmentUser")
   proposedRoleAssignments RoleAssignment[] @relation("AssignmentProposer")
+  personMerges            PersonMerge[]
+  consentRecords          ConsentRecord[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, id, principalType])
@@ -570,5 +575,68 @@ model PlatformInvoice {
   @@unique([tenantId, id])
   @@index([tenantId, subscriptionId], map: "platform_invoices_subscription_idx")
   @@map("platform_invoices")
+  @@schema("core")
+}
+
+// ---- 1C-4: Person (M-10), merge record, consent. Migration 0011 is the source of truth (ADR-29).
+// Not modelled (same limit as role_assignments.decided_by): persons.merged_into, an optional composite FK, pinned as a DropForeignKey.
+// The partial unique index persons_tenant_phone_active_uq (ACTIVE persons only) is not expressible in Prisma and is not reported by the diff.
+model Person {
+  id          String   @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  displayName String   @map("display_name")
+  phoneE164   String?  @map("phone_e164")
+  email       String?
+  status      String   @default("ACTIVE")
+  mergedInto  String?  @map("merged_into") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  survivorMerges PersonMerge[]   @relation("MergeSurvivor")
+  mergedMerges   PersonMerge[]   @relation("MergeMerged")
+  consentRecords ConsentRecord[]
+
+  @@unique([tenantId, id])
+  @@map("persons")
+  @@schema("core")
+}
+
+model PersonMerge {
+  id         String   @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  survivorId String   @map("survivor_id") @db.Uuid
+  mergedId   String   @map("merged_id") @db.Uuid
+  mergedBy   String   @map("merged_by") @db.Uuid
+  reason     String
+  mergedAt   DateTime @default(now()) @map("merged_at") @db.Timestamptz(6)
+
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  survivor Person @relation("MergeSurvivor", fields: [tenantId, survivorId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  merged   Person @relation("MergeMerged", fields: [tenantId, mergedId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  actor    User   @relation(fields: [tenantId, mergedBy], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, mergedId])
+  @@map("person_merges")
+  @@schema("core")
+}
+
+model ConsentRecord {
+  id         String   @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  personId   String   @map("person_id") @db.Uuid
+  purpose    String
+  decision   String
+  decidedAt  DateTime @default(now()) @map("decided_at") @db.Timestamptz(6)
+  recordedBy String   @map("recorded_by") @db.Uuid
+  evidence   String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  person   Person @relation(fields: [tenantId, personId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  recorder User   @relation(fields: [tenantId, recordedBy], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([tenantId, personId, purpose, decidedAt(sort: Desc), id(sort: Desc)], map: "consent_records_latest_idx")
+  @@map("consent_records")
   @@schema("core")
 }
