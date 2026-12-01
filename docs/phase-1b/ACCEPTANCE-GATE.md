@@ -169,6 +169,7 @@ Run 46526276738 (6374361): PG-05 checks. Run 46528002733 (e0a1024): retry policy
 | 2026-12-01 | Dose 1C-3 and amendment 0008 built (run 46555162702, commit 9a38d38). | Evidence submitted; not accepted. Applies provisionally while the gate is open. Open points under "Dose 1C-3 status". |
 | 2026-12-01 | **Owner (03:54), binding addendum to 1C-4:** (A) proposer, approver and assignee of a sensitive role must be pairwise distinct, all four cases tested, enforcement layers covered, no exclusive reliance on mocked identities; (B) every claimed CI result needs run URL, run id, commit SHA, job results and counts, otherwise NOT RUN / UNAVAILABLE / LOCAL ONLY; (C) no scope expansion, no 1C-5 without explicit authorization. | **Supersedes the 03:29 reading that the assignee may be the proposer.** Implemented by migration 0010. No gate item promoted; status line unchanged. |
 | 2026-12-01 | Dose 1C-4 and amendment 0010 built (run 46558287893, commit c814b0f). | Evidence submitted; not accepted. Applies provisionally while the gate is open. Open points under "Dose 1C-4 status". |
+| 2026-12-01 | **Owner (05:50 and 05:59):** acceptance conditions for 1C-4 Person identity and merge, then authorisation to implement ONLY the remaining gap work (consent ownership, `person.merge`, relationship registry, merge safety, unmerge, real PostgreSQL tests). Not an authorisation of 1C-5; the 1B status is not to change. | Built as migrations 0012 to 0014 (run 46575387894, commit 6570543). Submitted, **not accepted**. PG-06, PG-07, R-02, R-04, R-05, F-4 and F-5 stay open; status line unchanged. Section "Dose 1C-4 gap work". |
 | 2026-11-30 | CI pins PgBouncer by package (`1.22.0` on `ubuntu-24.04`) and fails if the version differs; the base pipeline success is not read as closure of the gate (your instruction). | Evidence for PG-01..PG-04 submitted; PG-05..PG-07 not closed; status line unchanged. |
 
 ## Prerequisites before Phase 1C (answered and authorized 2026-12-01)
@@ -215,7 +216,7 @@ Limits and open points of 1C-3 (none promotes a gate item):
 | Prisma | `prisma validate` and `generate` passed (log: "The schema ... is valid", "Generated Prisma Client (v6.19.3)"); integration and fault tests ran (their per-mode pass/skip lines are in the log, not re-tabulated here) |
 | PG-05 | PG05-1 11 files applied / 11 re-run skipped; PG05-2 pooled run accepted, schema identical; PG05-3 only the pinned differences (now 6 entries, one added: `persons_tenant_id_merged_into_fkey`); PG05-4 inventory equals the pinned list (351 lines); PG05-4b 350 of 351 mapped to named tests, 1 uncovered (the earlier `outbox_pending_idx`); summary PASS |
 Earlier numbers for this dose (573 on PostgreSQL 16.15 on the build machine) were **LOCAL ONLY**. The CI run is the evidence; neither is a gate closure.
-Limits and open points of 1C-4 (none promotes a gate item):
+Limits and open points of 1C-4 as of commit c814b0f (none promotes a gate item; the first, second and sixth are answered by the gap work in the next section):
 - No permission code exists for merging persons (the 11-code catalogue is the V1 baseline). `merge_persons` checks only that the actor is an ACTIVE staff user; who may call it is the application's duty. **Owner decision needed:** add `person.merge` (and read/manage codes)?
 - Unmerge is not built: a merged row is immutable and kept, so a later audited action can reverse it.
 - Repointing of role-specific records on merge belongs to D04, D05, D14, D18 (not built); the merged person's consent is deliberately **not** inherited by the survivor.
@@ -223,6 +224,40 @@ Limits and open points of 1C-4 (none promotes a gate item):
 - Creating or editing a person is not audited by the database; the merge is (`person.merged` in `audit_log`). Application-layer auditing is F-5.
 - `persons.merged_into` is an optional composite FK and is not modelled in Prisma (same limit as `decided_by`); it is pinned as a DropForeignKey. The partial unique phone index is not visible to Prisma.
 - Not started: 1C-5 (no authorization given).
+
+**Dose 1C-4 gap work (Person identity and merge), authorisation of 2026-12-01 05:59:** built; CI **ran and passed** (evidence block below). Not accepted.
+Migrations: `0012_core_person_relationship_registry.sql`, `0013_core_person_merge_workflow.sql`, `0014_core_person_merge_functions.sql`. Documentation of the registry and the future-domain classifications: `docs/phase-1c/PERSON-RELATIONSHIP-REGISTRY.md`.
+| Requirement | Implementation | Tests |
+|---|---|---|
+| 1 Consent stays with the original Person; merge and unmerge create none; marketing, clinical and photo purposes distinct | `consent_records.person_id` is IMMUTABLE_HISTORICAL in the registry; the merge only moves REPOINTABLE rows; `has_consent` unchanged (a merged person's consent is not inherited) | PC-05n2, PM-06h, PM-06i, PM-06j, PM-08i |
+| 2 `person.merge` explicit, never inferred; tenant and scope enforced | Permission `person.merge` (sensitive); `seed_system_roles` excludes it from the owner set; only a custom sensitive role can carry it and only if the tenant ceiling contains it; `require_person_merge_actor` needs it over the whole tenant | PM-01a..k, PC-02, PM-02f, PM-04c, PM-08b |
+| 2 Three pairwise distinct people; the executor runs the exact approved operation; a material change invalidates the approval | `person_merge_operations` with three named CHECKs plus guard trigger; approval fingerprint of both persons (including `updated_at`) re-checked at execution | PM-02a..p, PM-03a..m |
+| 3 Central registry, four classes, future domains documented, schema guard, no blanket FK update | `person_relationship_registry`; `unregistered_person_references()` and `stale_person_registry_entries()` asserted empty in the suite; the merge reads the registry (REPOINTABLE only) | PM-09m, PM-10a..p, C09a, C09b; documentation file |
+| 4 Cross-tenant, cycles, chains, deterministic locking, atomic transfer, idempotency, trusted actor, immutable evidence | Tenant context and composite FKs; chain and state checks in `person_merges_guard`; persons and registry rows locked in a fixed order; transfer ledger with row-count check; idempotency key per tenant; actor from the session; operations and ledger append-only | PM-04a..q, PM-05a..n, PM-06a..r, PM-07a..g, PM-09a..m, C02..C08 |
+| 5 Unmerge only when safe; ambiguity rejected with evidence; no rewrite of financial or clinical history | `person_unmerge` restores only if every moved row still names the survivor and no collision exists; otherwise REJECTED, blocked reason and audit row stored, nothing else changed | PM-08a..z |
+| 6 Real PostgreSQL tests | `db/tests/49_person_merge.sql` (PM-*), `db/tests/51_person_merge_concurrency.sh` (C02..C09, separate committed sessions), PC-* rewritten | all of the above |
+**CI evidence for this work (addendum B of 03:54), read from GitHub, not inferred:**
+| Field | Value |
+|---|---|
+| Workflow / run | `db-ci`, run id **46575387894**, https://github.com/amer7422-code/arimasgym-platform/actions/runs/46575387894 |
+| Commit SHA | `657054370d860dde6d767c5f3469d20be911e438` (push to main) |
+| Jobs | 1 job, `db`: completed / success |
+| Steps | 23 total: 23 success, 0 failed |
+| SQL suite | `RESULT: 751 assertions passed, 0 failed` printed three times (direct, PgBouncer pool 1, pool 2); the suite has no skip concept |
+| PG-05 | PG05-1 14 files applied / 14 re-run skipped; PG05-2 pooled run accepted, schema identical; PG05-3 only the pinned differences (now 10 entries, four added for the optional composite FKs of `person_merge_operations`); PG05-4 inventory equals the pinned list (399 lines); PG05-4b 398 of 399 mapped to named tests, 1 uncovered (the earlier `outbox_pending_idx`); summary PASS |
+Before the push the same suite was run **LOCAL ONLY** on a throwaway PostgreSQL 16 (751 assertions); that is not CI evidence. A local run found and fixed two real defects before CI: text appended to the blocker array in `person_unmerge` without a cast (0014), and a test that read an update made inside the same statement.
+Limits and open points of the gap work (none promotes a gate item):
+- **Owner role excluded:** the owner system role does not receive `person.merge`; a tenant that wants merges creates a custom sensitive role and the platform adds the code to its ceiling. Confirm that this is the intent.
+- **Unmerge needs `person.merge` only**, not three people. Say if unmerge should follow the same three-person rule.
+- **Corrective workflow for a REJECTED unmerge is not built**; the evidence is kept and nothing is changed (the instruction says it needs a separate authorisation).
+- No table of the product is REPOINTABLE yet (no operational domain exists); the transfer logic is proven on stand-in tables created inside tests. The first real domain must add its registry row in its own migration.
+- The registry has no update or delete guard: only the migrator role can reclassify, as a reviewed migration.
+- A person id stored without a foreign key (soft reference) is invisible to the schema guard.
+- The database cannot authenticate who calls `core.set_actor` (**F-5 stays open**): the SoD checks bind the identities recorded in the rows, not the caller's login.
+- A merge and its unmerge cannot happen in one transaction (the deferred consistency trigger of 0011).
+- The user to Person link and the consent purpose catalogue were not part of this authorisation and are not built.
+- Prisma does not model four optional composite FKs of `person_merge_operations` (pinned DropForeignKey, same limit as `decided_by`); partial unique indexes are invisible to Prisma.
+- Not started: 1C-5. Unchanged: PHASE 1B — DATABASE BASELINE VERIFIED / CONNECTION-POOL COMPATIBILITY PENDING; PG-06, PG-07, R-02, R-04, R-05, F-4, F-5 open.
 
 ## Open follow-ups (recorded 2026-12-01, owner instruction: track them, do not block the sequence)
 | ID | Follow-up | Belongs to | State |
