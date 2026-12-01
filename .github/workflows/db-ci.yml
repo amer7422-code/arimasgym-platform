@@ -142,6 +142,9 @@ jobs:
       - name: PG-05 migration mechanism and schema consistency (ADR-29)
         run: db/ci/pg05_checks.sh
 
+      - name: Person review checks (SQL-authoritative objects, soft Person references, negative proofs)
+        run: db/ci/person_review_checks.sh
+
       - name: PgBouncer logs (warnings and errors only)
         if: always()
         run: |

@@ -30,7 +30,10 @@ approve() { sess "$1" "SELECT core.person_merge_approve('$2');" >/dev/null; }
 execop() { sess "$1" "SELECT core.person_merge_execute('$2');"; }
 
 adm "SELECT tt.person_fixture_tables()" >/dev/null
-for i in 1 2 11 12 13 21 22 23 24 31 32 41 42 51 52 53; do mkp "$i"; done
+uprop() { sess "$1" "SELECT core.person_unmerge_propose('$2', '$3', '$4');" | grep -E '^[0-9a-f-]{36}$' | tail -1; }
+uappr() { sess "$1" "SELECT core.person_unmerge_approve('$2');" >/dev/null; }
+uexec() { sess "$1" "SELECT core.person_unmerge_execute('$2');"; }
+for i in 1 2 11 12 13 21 22 23 24 31 32 41 42 51 52 53 61 62 71 72 81 82; do mkp "$i"; done
 T=/tmp/pm_conc; rm -rf "$T"; mkdir -p "$T"
 
 # ---- C02: the SAME approved operation executed by two executors at once: one executes, the other sees ALREADY_EXECUTED; everything moves once
@@ -90,6 +93,33 @@ o52=$(propose "$M1" 52 53 'key-c08-second-into-target'); approve "$M2" "$o52"
 execop "$M3" "$o51" >"$T/c08a" 2>&1 & execop "$M4" "$o52" >"$T/c08b" 2>&1 & wait || true
 chk "'$(cat "$T/c08a" "$T/c08b" | tr -d "\n'")' LIKE '%EXECUTED%'" 'C08a at least one of the two merges into the same survivor executed'
 chk "(SELECT status FROM core.persons WHERE id = '$(P 53)') = 'ACTIVE' AND (SELECT count(*) FROM core.persons WHERE merged_into = '$(P 53)') = (SELECT count(*) FROM core.person_merge_operations WHERE id IN ('$o51', '$o52') AND status = 'EXECUTED') AND (SELECT count(*) FROM core.zz_activity WHERE person_id = '$(P 53)') = (SELECT count(*) FROM core.person_merge_relationships WHERE operation_id IN ('$o51', '$o52'))" 'C08b the survivor is ACTIVE; every executed merge moved exactly its rows into it'
+
+# ---- C10: the SAME approved unmerge executed by two executors at once: one reverses it, the other is told ALREADY_REVERSED; everything is restored once
+mkrow 12 61 zz_activity; mkrow 13 61 zz_activity; mkrow 14 61 zz_invoice
+o10=$(propose "$M1" 61 62 'key-c10-merge-first'); approve "$M2" "$o10"; execop "$M3" "$o10" >/dev/null
+u10=$(uprop "$M4" "$o10" 'unmerge c10 under concurrency' 'key-c10-unmerge'); uappr "$M1" "$u10"
+uexec "$M2" "$u10" >"$T/c10a" 2>&1 & uexec "$M3" "$u10" >"$T/c10b" 2>&1 & wait || true
+chk "$(cat "$T/c10a" "$T/c10b" | grep -c '^REVERSED$') = 1 AND $(cat "$T/c10a" "$T/c10b" | grep -c '^ALREADY_REVERSED$') = 1" 'C10a exactly one executor reversed the merge and the other got ALREADY_REVERSED'
+chk "(SELECT status FROM core.persons WHERE id = '$(P 61)') = 'ACTIVE' AND (SELECT count(*) FROM core.zz_activity WHERE person_id = '$(P 61)') = 2 AND (SELECT count(*) FROM core.person_merge_relationships WHERE operation_id = '$o10' AND restored_at IS NOT NULL) = 2 AND (SELECT person_id FROM core.zz_invoice WHERE id = '$(Z 14)') = '$(P 61)'" 'C10b both moved rows went back once, the financial stand-in row never moved'
+chk "(SELECT count(*) FROM core.audit_log WHERE action = 'person.unmerged' AND details->>'operation_id' = '$o10') = 1 AND (SELECT status FROM core.person_unmerge_operations WHERE id = '$u10') = 'EXECUTED' AND (SELECT status FROM core.person_merge_operations WHERE id = '$o10') = 'REVERSED'" 'C10c one audit row, the unmerge is EXECUTED and the merge is REVERSED'
+
+# ---- C11: a person is changed while an approved unmerge waits for its lock: the approval no longer matches, the unmerge is INVALIDATED and nothing is restored
+mkrow 15 71 zz_activity
+o11=$(propose "$M1" 71 72 'key-c11-merge-first'); approve "$M2" "$o11"; execop "$M3" "$o11" >/dev/null
+u11=$(uprop "$M4" "$o11" 'unmerge c11 racing with a change' 'key-c11-unmerge'); uappr "$M1" "$u11"
+sess "$M4" "UPDATE core.persons SET display_name = 'renamed while unmerging' WHERE id = '$(P 72)'; SELECT pg_sleep(3);" >"$T/c11a" 2>&1 &
+sleep 1
+uexec "$M2" "$u11" >"$T/c11b" 2>&1 ; wait
+chk "'$(tr -d "\n" <"$T/c11b")' = 'INVALIDATED' AND (SELECT status FROM core.persons WHERE id = '$(P 71)') = 'MERGED' AND (SELECT status FROM core.person_merge_operations WHERE id = '$o11') = 'EXECUTED' AND (SELECT count(*) FROM core.person_merge_relationships WHERE operation_id = '$o11' AND restored_at IS NOT NULL) = 0 AND (SELECT status FROM core.person_unmerge_operations WHERE id = '$u11') = 'INVALIDATED'" 'C11 an unmerge approved before a concurrent change is INVALIDATED and restores nothing'
+
+# ---- C12: two different open unmerge proposals for the same merge at once: exactly one is accepted
+mkrow 16 81 zz_activity
+o12=$(propose "$M1" 81 82 'key-c12-merge-first'); approve "$M2" "$o12"; execop "$M3" "$o12" >/dev/null
+sess "$M4" "SELECT core.person_unmerge_propose('$o12', 'first concurrent unmerge request', 'key-c12-unmerge-a');" >"$T/c12a" 2>&1 &
+sess "$M1" "SELECT core.person_unmerge_propose('$o12', 'second concurrent unmerge request', 'key-c12-unmerge-b');" >"$T/c12b" 2>&1 &
+wait || true
+msg12=$(cat "$T/c12a" "$T/c12b" | tr -d "\n'")
+chk "(SELECT count(*) FROM core.person_unmerge_operations WHERE merge_operation_id = '$o12') = 1 AND '$msg12' LIKE '%person_unmerge_ops_open_merge_uq%'" 'C12 two open unmerge proposals for one merge at once: one row exists and the other hit person_unmerge_ops_open_merge_uq'
 
 # ---- C09: after all of this the schema guard is still clean (the fixture tables are classified) and every ledger row points at a classified REPOINTABLE relationship
 chk "(SELECT count(*) FROM core.unregistered_person_references()) = 0 AND (SELECT count(*) FROM core.stale_person_registry_entries()) = 0" 'C09a the registry schema guard is clean after the concurrent runs'

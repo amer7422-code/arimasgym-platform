@@ -43,6 +43,17 @@ check|core.person_merges.person_merges_reason_check|CHECK (((length(btrim(reason
 check|core.person_relationship_registry.person_registry_classification_check|CHECK ((classification = ANY (ARRAY['REPOINTABLE'::text, 'IMMUTABLE_HISTORICAL'::text, 'FINANCIAL_SPECIAL'::text, 'CLINICAL_SENSITIVE'::text])))
 check|core.person_relationship_registry.person_registry_handling_check|CHECK (((length(btrim(handling)) >= 10) AND (length(btrim(handling)) <= 500)))
 check|core.person_relationship_registry.person_registry_identifier_check|CHECK (((ref_schema ~ '^[a-z][a-z0-9_]*$'::text) AND (ref_table ~ '^[a-z][a-z0-9_]*$'::text) AND (ref_column ~ '^[a-z][a-z0-9_]*$'::text) AND (pk_column ~ '^[a-z][a-z0-9_]*$'::text)))
+check|core.person_unmerge_operations.person_unmerge_ops_distinct_check|CHECK ((source_person_id <> target_person_id))
+check|core.person_unmerge_operations.person_unmerge_ops_invalidated_check|CHECK (((status = 'INVALIDATED'::text) = ((invalidated_reason IS NOT NULL) AND (length(btrim(invalidated_reason)) >= 3))))
+check|core.person_unmerge_operations.person_unmerge_ops_key_check|CHECK (((length(idempotency_key) >= 8) AND (length(idempotency_key) <= 120)))
+check|core.person_unmerge_operations.person_unmerge_ops_reason_check|CHECK (((length(btrim(reason)) >= 3) AND (length(btrim(reason)) <= 1000)))
+check|core.person_unmerge_operations.person_unmerge_ops_rejected_check|CHECK (((status = 'REJECTED'::text) = ((rejected_by IS NOT NULL) AND (rejected_at IS NOT NULL) AND (length(btrim(rejection_reason)) >= 3))))
+check|core.person_unmerge_operations.person_unmerge_ops_sod_approver_executor_check|CHECK (((approved_by IS NULL) OR (executed_by IS NULL) OR (executed_by <> approved_by)))
+check|core.person_unmerge_operations.person_unmerge_ops_sod_proposer_approver_check|CHECK (((approved_by IS NULL) OR (approved_by <> proposed_by)))
+check|core.person_unmerge_operations.person_unmerge_ops_sod_proposer_executor_check|CHECK (((executed_by IS NULL) OR (executed_by <> proposed_by)))
+check|core.person_unmerge_operations.person_unmerge_ops_sod_rejector_check|CHECK (((rejected_by IS NULL) OR ((rejected_by <> proposed_by) AND (rejected_by IS DISTINCT FROM approved_by))))
+check|core.person_unmerge_operations.person_unmerge_ops_state_check|CHECK ((((status = 'PROPOSED'::text) AND (approved_by IS NULL) AND (executed_by IS NULL) AND (rejected_by IS NULL)) OR ((status = 'APPROVED'::text) AND (approved_by IS NOT NULL) AND (approval_fingerprint IS NOT NULL) AND (executed_by IS NULL) AND (rejected_by IS NULL)) OR ((status = 'EXECUTED'::text) AND (approved_by IS NOT NULL) AND (approval_fingerprint IS NOT NULL) AND (executed_by IS NOT NULL) AND (rejected_by IS NULL)) OR ((status = 'REJECTED'::text) AND (approved_by IS NOT NULL) AND (approval_fingerprint IS NOT NULL) AND (executed_by IS NULL) AND (rejected_by IS NOT NULL)) OR ((status = 'INVALIDATED'::text) AND (executed_by IS NULL) AND (rejected_by IS NULL))))
+check|core.person_unmerge_operations.person_unmerge_ops_status_check|CHECK ((status = ANY (ARRAY['PROPOSED'::text, 'APPROVED'::text, 'EXECUTED'::text, 'REJECTED'::text, 'INVALIDATED'::text])))
 check|core.persons.persons_email_check|CHECK (((email IS NULL) OR ((email = lower(email)) AND (email ~ '^[^@[:space:]]+@[^@[:space:]]+$'::text))))
 check|core.persons.persons_merged_into_check|CHECK ((((status = 'MERGED'::text) = (merged_into IS NOT NULL)) AND (merged_into IS DISTINCT FROM id)))
 check|core.persons.persons_name_check|CHECK (((btrim(display_name) <> ''::text) AND (length(display_name) <= 200)))
@@ -129,10 +140,16 @@ function|core.person_merge_fingerprint(p_tenant uuid, p_source uuid, p_target uu
 function|core.person_merge_operations_guard()|secdef=false
 function|core.person_merge_propose(p_source uuid, p_target uuid, p_reason text, p_key text)|secdef=false
 function|core.person_merge_relationships_guard()|secdef=false
+function|core.person_merge_reversal_consistency()|secdef=false
 function|core.person_merges_consistency()|secdef=false
 function|core.person_merges_guard()|secdef=false
 function|core.person_registry_guard()|secdef=false
-function|core.person_unmerge(p_operation uuid, p_reason text)|secdef=false
+function|core.person_unmerge_approve(p_unmerge uuid)|secdef=false
+function|core.person_unmerge_cancel(p_unmerge uuid, p_reason text)|secdef=false
+function|core.person_unmerge_execute(p_unmerge uuid)|secdef=false
+function|core.person_unmerge_fingerprint(p_tenant uuid, p_unmerge uuid)|secdef=false
+function|core.person_unmerge_operations_guard()|secdef=false
+function|core.person_unmerge_propose(p_merge_operation uuid, p_reason text, p_key text)|secdef=false
 function|core.persons_guard()|secdef=false
 function|core.plans_immutable()|secdef=false
 function|core.platform_invoices_delete_guard()|secdef=false
@@ -193,6 +210,8 @@ grant|core.person_merges|app_runtime:INSERT,SELECT
 grant|core.person_relationship_registry|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.person_relationship_registry|app_runtime:SELECT
 grant|core.person_relationship_registry|platform_admin:SELECT
+grant|core.person_unmerge_operations|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.person_unmerge_operations|app_runtime:INSERT,SELECT
 grant|core.persons|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.persons|app_runtime:INSERT,SELECT
 grant|core.plan_entitlements|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
@@ -262,6 +281,7 @@ policy|core.outbox_messages.tenant_isolation|ALL roles=app_runtime
 policy|core.person_merge_operations.tenant_isolation|ALL roles=app_runtime
 policy|core.person_merge_relationships.tenant_isolation|ALL roles=app_runtime
 policy|core.person_merges.tenant_isolation|ALL roles=app_runtime
+policy|core.person_unmerge_operations.tenant_isolation|ALL roles=app_runtime
 policy|core.persons.tenant_isolation|ALL roles=app_runtime
 policy|core.platform_invoices.platform_admin_all|ALL roles=platform_admin
 policy|core.platform_invoices.tenant_isolation|ALL roles=app_runtime
@@ -308,6 +328,7 @@ rls|core.person_merge_operations|enabled=true forced=true
 rls|core.person_merge_relationships|enabled=true forced=true
 rls|core.person_merges|enabled=true forced=true
 rls|core.person_relationship_registry|enabled=false forced=false
+rls|core.person_unmerge_operations|enabled=true forced=true
 rls|core.persons|enabled=true forced=true
 rls|core.plan_entitlements|enabled=false forced=false
 rls|core.plan_permissions|enabled=false forced=false
@@ -338,6 +359,8 @@ sequence-or-index|core.person_merge_ops_open_source_uq|CREATE UNIQUE INDEX perso
 sequence-or-index|core.person_merge_relationships_tenant_id_operation_id_registry__key|CREATE UNIQUE INDEX person_merge_relationships_tenant_id_operation_id_registry__key ON core.person_merge_relationships USING btree (tenant_id, operation_id, registry_id, row_id)
 sequence-or-index|core.person_relationship_registry_pkey|CREATE UNIQUE INDEX person_relationship_registry_pkey ON core.person_relationship_registry USING btree (id)
 sequence-or-index|core.person_relationship_registry_ref_schema_ref_table_ref_colum_key|CREATE UNIQUE INDEX person_relationship_registry_ref_schema_ref_table_ref_colum_key ON core.person_relationship_registry USING btree (ref_schema, ref_table, ref_column)
+sequence-or-index|core.person_unmerge_ops_live_merge_uq|CREATE UNIQUE INDEX person_unmerge_ops_live_merge_uq ON core.person_unmerge_operations USING btree (tenant_id, merge_operation_id) WHERE (status = 'EXECUTED'::text)
+sequence-or-index|core.person_unmerge_ops_open_merge_uq|CREATE UNIQUE INDEX person_unmerge_ops_open_merge_uq ON core.person_unmerge_operations USING btree (tenant_id, merge_operation_id) WHERE (status = ANY (ARRAY['PROPOSED'::text, 'APPROVED'::text]))
 sequence-or-index|core.persons_tenant_phone_active_uq|CREATE UNIQUE INDEX persons_tenant_phone_active_uq ON core.persons USING btree (tenant_id, phone_e164) WHERE ((status = 'ACTIVE'::text) AND (phone_e164 IS NOT NULL))
 sequence-or-index|core.role_assignments_live_tenant_uq|CREATE UNIQUE INDEX role_assignments_live_tenant_uq ON core.role_assignments USING btree (tenant_id, user_id, role_id) WHERE ((scope_kind = 'TENANT'::text) AND (status = ANY (ARRAY['PENDING'::text, 'ACTIVE'::text])))
 sequence-or-index|core.tenant_subscriptions_live_uq|CREATE UNIQUE INDEX tenant_subscriptions_live_uq ON core.tenant_subscriptions USING btree (tenant_id) WHERE (status <> 'CANCELLED'::text)
@@ -359,11 +382,15 @@ trigger|core.outbox_messages.outbox_tenant_immutable|CREATE TRIGGER outbox_tenan
 trigger|core.person_merge_operations.person_merge_operations_guard|CREATE TRIGGER person_merge_operations_guard BEFORE INSERT OR UPDATE ON core.person_merge_operations FOR EACH ROW EXECUTE FUNCTION core.person_merge_operations_guard()
 trigger|core.person_merge_operations.person_merge_operations_no_delete|CREATE TRIGGER person_merge_operations_no_delete BEFORE DELETE ON core.person_merge_operations FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
 trigger|core.person_merge_operations.person_merge_operations_tenant_immutable|CREATE TRIGGER person_merge_operations_tenant_immutable BEFORE UPDATE ON core.person_merge_operations FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.person_merge_operations.person_merge_reversal_consistency|CREATE CONSTRAINT TRIGGER person_merge_reversal_consistency AFTER UPDATE ON core.person_merge_operations DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((new.status = 'REVERSED'::text) AND (old.status IS DISTINCT FROM 'REVERSED'::text))) EXECUTE FUNCTION core.person_merge_reversal_consistency()
 trigger|core.person_merge_relationships.person_merge_relationships_guard|CREATE TRIGGER person_merge_relationships_guard BEFORE INSERT OR DELETE OR UPDATE ON core.person_merge_relationships FOR EACH ROW EXECUTE FUNCTION core.person_merge_relationships_guard()
 trigger|core.person_merges.person_merges_consistency|CREATE CONSTRAINT TRIGGER person_merges_consistency AFTER INSERT ON core.person_merges DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION core.person_merges_consistency()
 trigger|core.person_merges.person_merges_guard|CREATE TRIGGER person_merges_guard BEFORE INSERT ON core.person_merges FOR EACH ROW EXECUTE FUNCTION core.person_merges_guard()
 trigger|core.person_merges.person_merges_immutable|CREATE TRIGGER person_merges_immutable BEFORE DELETE OR UPDATE ON core.person_merges FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
 trigger|core.person_relationship_registry.person_registry_guard|CREATE TRIGGER person_registry_guard BEFORE INSERT ON core.person_relationship_registry FOR EACH ROW EXECUTE FUNCTION core.person_registry_guard()
+trigger|core.person_unmerge_operations.person_unmerge_operations_guard|CREATE TRIGGER person_unmerge_operations_guard BEFORE INSERT OR UPDATE ON core.person_unmerge_operations FOR EACH ROW EXECUTE FUNCTION core.person_unmerge_operations_guard()
+trigger|core.person_unmerge_operations.person_unmerge_operations_no_delete|CREATE TRIGGER person_unmerge_operations_no_delete BEFORE DELETE ON core.person_unmerge_operations FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
+trigger|core.person_unmerge_operations.person_unmerge_operations_tenant_immutable|CREATE TRIGGER person_unmerge_operations_tenant_immutable BEFORE UPDATE ON core.person_unmerge_operations FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.persons.persons_guard|CREATE TRIGGER persons_guard BEFORE INSERT OR UPDATE ON core.persons FOR EACH ROW EXECUTE FUNCTION core.persons_guard()
 trigger|core.persons.persons_tenant_immutable|CREATE TRIGGER persons_tenant_immutable BEFORE UPDATE ON core.persons FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.persons.persons_touch|CREATE TRIGGER persons_touch BEFORE UPDATE ON core.persons FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()

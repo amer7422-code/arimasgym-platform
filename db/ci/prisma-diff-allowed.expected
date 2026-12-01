@@ -17,6 +17,15 @@ ALTER TABLE "person_merge_operations" DROP CONSTRAINT "person_merge_operations_t
 ALTER TABLE "person_merge_operations" DROP CONSTRAINT "person_merge_operations_tenant_id_reversed_by_fkey";
 
 -- DropForeignKey
+ALTER TABLE "person_unmerge_operations" DROP CONSTRAINT "person_unmerge_operations_tenant_id_approved_by_fkey";
+
+-- DropForeignKey
+ALTER TABLE "person_unmerge_operations" DROP CONSTRAINT "person_unmerge_operations_tenant_id_executed_by_fkey";
+
+-- DropForeignKey
+ALTER TABLE "person_unmerge_operations" DROP CONSTRAINT "person_unmerge_operations_tenant_id_rejected_by_fkey";
+
+-- DropForeignKey
 ALTER TABLE "persons" DROP CONSTRAINT "persons_tenant_id_merged_into_fkey";
 
 -- DropForeignKey

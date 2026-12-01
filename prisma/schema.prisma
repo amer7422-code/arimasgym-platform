@@ -61,6 +61,7 @@ model Tenant {
   personMerges           PersonMerge[]
   consentRecords         ConsentRecord[]
   personMergeOperations     PersonMergeOperation[]
+  personUnmergeOperations   PersonUnmergeOperation[]
   personMergeRelationships  PersonMergeRelationship[]
 
   @@map("tenants")
@@ -215,6 +216,7 @@ model User {
   personMerges            PersonMerge[]
   consentRecords          ConsentRecord[]
   proposedMergeOperations PersonMergeOperation[] @relation("OperationProposer")
+  proposedUnmergeOperations PersonUnmergeOperation[] @relation("UnmergeProposer")
 
   @@unique([tenantId, id])
   @@unique([tenantId, id, principalType])
@@ -601,6 +603,8 @@ model Person {
   consentRecords ConsentRecord[]
   sourceOperations PersonMergeOperation[] @relation("OperationSource")
   targetOperations PersonMergeOperation[] @relation("OperationTarget")
+  sourceUnmergeOperations PersonUnmergeOperation[] @relation("UnmergeSource")
+  targetUnmergeOperations PersonUnmergeOperation[] @relation("UnmergeTarget")
 
   @@unique([tenantId, id])
   @@map("persons")
@@ -696,10 +700,52 @@ model PersonMergeOperation {
   target        Person                    @relation("OperationTarget", fields: [tenantId, targetPersonId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   proposer      User                      @relation("OperationProposer", fields: [tenantId, proposedBy], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   relationships PersonMergeRelationship[]
+  unmergeOperations PersonUnmergeOperation[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, idempotencyKey])
   @@map("person_merge_operations")
+  @@schema("core")
+}
+
+// SQL is authoritative (ADR-29); see docs PRISMA-SQL-REPRESENTATION-GAPS.md for every intentional gap.
+// Not modelled, each pinned as a DropForeignKey in db/ci/prisma-diff-allowed.expected: the three OPTIONAL composite foreign keys
+//   person_unmerge_operations_tenant_id_approved_by_fkey, ..._executed_by_fkey, ..._rejected_by_fkey (tenant_id, <user column>) -> users.
+// Prisma cannot represent a composite FK whose tenant column is shared with required relations and whose other column is optional.
+// Also not representable: the partial unique indexes person_unmerge_ops_live_merge_uq (status = 'EXECUTED') and
+// person_unmerge_ops_open_merge_uq (status IN ('PROPOSED','APPROVED')), the named CHECK constraints, the triggers, row-level security and the grants.
+// None of these may be removed to make Prisma validation pass: db/ci/pg05_checks.sh pins them in the inventory and the diff.
+model PersonUnmergeOperation {
+  id                   String    @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  tenantId             String    @map("tenant_id") @db.Uuid
+  mergeOperationId     String    @map("merge_operation_id") @db.Uuid
+  sourcePersonId       String    @map("source_person_id") @db.Uuid
+  targetPersonId       String    @map("target_person_id") @db.Uuid
+  reason               String
+  idempotencyKey       String    @map("idempotency_key")
+  status               String    @default("PROPOSED")
+  proposedBy           String    @map("proposed_by") @db.Uuid
+  proposedAt           DateTime  @default(now()) @map("proposed_at") @db.Timestamptz(6)
+  approvedBy           String?   @map("approved_by") @db.Uuid
+  approvedAt           DateTime? @map("approved_at") @db.Timestamptz(6)
+  approvalFingerprint  String?   @map("approval_fingerprint")
+  executedBy           String?   @map("executed_by") @db.Uuid
+  executedAt           DateTime? @map("executed_at") @db.Timestamptz(6)
+  rejectedBy           String?   @map("rejected_by") @db.Uuid
+  rejectedAt           DateTime? @map("rejected_at") @db.Timestamptz(6)
+  rejectionReason      String?   @map("rejection_reason")
+  invalidatedReason    String?   @map("invalidated_reason")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant         Tenant               @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  mergeOperation PersonMergeOperation @relation(fields: [tenantId, mergeOperationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  source         Person               @relation("UnmergeSource", fields: [tenantId, sourcePersonId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  target         Person               @relation("UnmergeTarget", fields: [tenantId, targetPersonId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  proposer       User                 @relation("UnmergeProposer", fields: [tenantId, proposedBy], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, idempotencyKey])
+  @@map("person_unmerge_operations")
   @@schema("core")
 }
 

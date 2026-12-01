@@ -1,0 +1,19 @@
+# Reviewed list of columns that COULD hold a Person id without a foreign key ("soft references"). Phase 1C-4 review remediation, item 5.
+# Format: schema.table.column|type|classification|handling|reason
+#   classification: NOT_PERSON | GENERIC_ID | GENERIC_CONTENT | LEDGER_ROW | PERSON_SOFT_REFERENCE
+#   handling: "-" unless classification is PERSON_SOFT_REFERENCE; then one of the registry classes
+#             REPOINTABLE | IMMUTABLE_HISTORICAL | FINANCIAL_SPECIAL | CLINICAL_SENSITIVE
+# db/ci/person_review_checks.sh fails when the catalogue has a candidate column (db/ci/soft_reference_candidates.sql) that is not listed here,
+# or when a listed column no longer exists, or when a line is malformed. Adding a line is the human review: it needs a reason, and a
+# PERSON_SOFT_REFERENCE needs a handling class chosen on purpose. The foreign-key guard (core.unregistered_person_references) does NOT see any of these.
+core.audit_log.actor_id|uuid|NOT_PERSON|-|the acting principal (a users id or a system actor), never a Person
+core.audit_log.correlation_id|uuid|NOT_PERSON|-|request correlation id
+core.audit_log.details|jsonb|PERSON_SOFT_REFERENCE|IMMUTABLE_HISTORICAL|person merge and unmerge audit rows carry source_person_id, restored_person_id and operation ids here; audit_log is append-only and is never repointed by a merge
+core.audit_log.resource_id|uuid|PERSON_SOFT_REFERENCE|IMMUTABLE_HISTORICAL|holds the Person id when resource_type = 'person' (written by core.person_merge_* and core.person_unmerge_*); append-only history, never repointed
+core.domain_event_registry.json_schema|jsonb|NOT_PERSON|-|JSON Schema text describing an event payload, not data about a person
+core.idempotency_keys.response_body|jsonb|GENERIC_CONTENT|-|stored response of an idempotent request, replay evidence only; not a relationship and never repointed. A domain that stores Person ids in its responses must say so here
+core.outbox_messages.aggregate_id|uuid|GENERIC_ID|-|id of the aggregate that produced the event; it holds a Person id only for a person aggregate, and no Person event is written today. The first domain that publishes Person events must change this line in the same pull request
+core.outbox_messages.causation_id|uuid|NOT_PERSON|-|id of the event or request that caused this event
+core.outbox_messages.correlation_id|uuid|NOT_PERSON|-|request correlation id
+core.outbox_messages.payload|jsonb|GENERIC_CONTENT|-|event payload; no Person event is written today. The first domain that publishes Person events must change this line in the same pull request
+core.person_merge_relationships.row_id|uuid|LEDGER_ROW|-|id of the transferred row inside the table named by registry_id; it is a row id, not a Person id, and the registry row it belongs to carries the foreign key

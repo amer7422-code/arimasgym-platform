@@ -91,6 +91,28 @@ BEGIN
 END $fn$;
 GRANT EXECUTE ON FUNCTION tt.person_fixture_tables(), tt.person_scenario() TO PUBLIC;
 
+-- Unmerge: propose (proposer) -> approve (approver); returns the unmerge operation id and leaves the session actor on the approver.
+CREATE OR REPLACE FUNCTION tt.unmerge_prepare(p_merge_op uuid, p_reason text, p_proposer uuid, p_approver uuid) RETURNS uuid
+LANGUAGE plpgsql AS $fn$
+DECLARE v_u uuid;
+BEGIN
+  PERFORM core.set_actor(p_proposer);
+  v_u := core.person_unmerge_propose(p_merge_op, p_reason, 'tt-u-' || gen_random_uuid()::text);
+  PERFORM core.set_actor(p_approver);
+  PERFORM core.person_unmerge_approve(v_u);
+  RETURN v_u;
+END $fn$;
+-- The whole unmerge with three actors; returns the result text of the execution (REVERSED, REJECTED or INVALIDATED); leaves the actor on the executor.
+CREATE OR REPLACE FUNCTION tt.unmerge(p_merge_op uuid, p_reason text, p_proposer uuid, p_approver uuid, p_executor uuid) RETURNS text
+LANGUAGE plpgsql AS $fn$
+DECLARE v_u uuid;
+BEGIN
+  v_u := tt.unmerge_prepare(p_merge_op, p_reason, p_proposer, p_approver);
+  PERFORM core.set_actor(p_executor);
+  RETURN core.person_unmerge_execute(v_u);
+END $fn$;
+GRANT EXECUTE ON FUNCTION tt.unmerge_prepare(uuid, text, uuid, uuid), tt.unmerge(uuid, text, uuid, uuid, uuid) TO PUBLIC;
+
 -- ================================================================ PM-01 person.merge: explicit, never inferred, never automatic
 SELECT tt.assert((SELECT sensitive FROM core.permissions WHERE code = 'person.merge') IS TRUE, 'PM-01a person.merge exists in the catalogue and is SENSITIVE');
 SELECT tt.assert((SELECT count(*) FROM core.role_permissions rp JOIN core.roles r ON r.tenant_id = rp.tenant_id AND r.id = rp.role_id WHERE rp.permission_code = 'person.merge' AND r.kind = 'SYSTEM') = 0, 'PM-01b no SYSTEM role of any tenant holds person.merge, although tenant A''s ceiling allows it (the owner seed excludes it)');
@@ -334,26 +356,28 @@ SELECT tt.merge(:'T', :'S', 'count check', :'M1', :'M2', :'M3') AS op \gset
 SELECT tt.assert((SELECT count(*) FROM core.person_merge_relationships g WHERE g.operation_id = :'op') = (SELECT count(*) FROM core.zz_activity WHERE person_id = :'T') + (SELECT count(*) FROM core.zz_activity2 WHERE person_id = :'T'), 'PM-07g the ledger count equals the number of rows now held by the survivor');
 ROLLBACK;
 
--- ================================================================ PM-08 unmerge: restores only when it is safe; otherwise rejects and keeps the evidence
+-- ================================================================ PM-08 unmerge (three people): restores only when it is safe; otherwise rejects and keeps the evidence
 BEGIN; SELECT tt.person_fixture_tables(); SELECT core.set_tenant(:'A'); SELECT tt.person_scenario(); SET LOCAL ROLE app_runtime;
 SELECT count(*) AS n_consent FROM core.consent_records \gset
 SELECT tt.merge(:'T', :'S', 'merge then unmerge', :'M1', :'M2', :'M3') AS op \gset
 SELECT core.set_actor(:'M5');
-SELECT tt.expect_sqlstate(format($q$SELECT core.person_unmerge(%L, 'unmerge without permission')$q$, :'op'), '42501', 'PM-08a a user without person.merge cannot unmerge');
+SELECT tt.expect_sqlstate(format($q$SELECT core.person_unmerge_propose(%L, 'unmerge without permission', 'key-pm-08a-00001')$q$, :'op'), '42501', 'PM-08a a user without person.merge cannot propose an unmerge');
 SELECT core.set_actor(:'MB');
-SELECT tt.expect_sqlstate(format($q$SELECT core.person_unmerge(%L, 'unmerge with branch scope only')$q$, :'op'), '42501', 'PM-08b a branch-scoped holder cannot unmerge (whole tenant needed)');
+SELECT tt.expect_sqlstate(format($q$SELECT core.person_unmerge_propose(%L, 'unmerge with branch scope only', 'key-pm-08b-00001')$q$, :'op'), '42501', 'PM-08b a branch-scoped holder cannot propose an unmerge (whole tenant needed)');
 SELECT core.set_actor(:'M4');
-SELECT tt.expect_message(format($q$SELECT core.person_unmerge(%L, 'x')$q$, :'op'), '23000', '%reason of at least three characters%', 'PM-08c an unmerge needs a reason');
-SELECT tt.assert(core.person_unmerge(:'op', 'the two people were not the same person') = 'REVERSED', 'PM-08d a safe unmerge returns REVERSED');
+SELECT tt.expect_constraint(format($q$SELECT core.person_unmerge_propose(%L, 'x', 'key-pm-08c-00001')$q$, :'op'), 'person_unmerge_ops_reason_check', 'PM-08c an unmerge needs a reason of at least three characters');
+SELECT tt.unmerge_prepare(:'op', 'the two people were not the same person', :'M4', :'M1') AS u \gset
+SELECT core.set_actor(:'M2');
+SELECT tt.assert(core.person_unmerge_execute(:'u') = 'REVERSED', 'PM-08d a safe unmerge by three different people returns REVERSED');
 SELECT tt.assert((SELECT status FROM core.persons WHERE id = :'S') = 'ACTIVE' AND (SELECT merged_into FROM core.persons WHERE id = :'S') IS NULL AND (SELECT status FROM core.persons WHERE id = :'T') = 'ACTIVE', 'PM-08e the merged person is ACTIVE again with its own identity; the survivor is unchanged');
 SELECT tt.assert((SELECT count(*) FROM core.zz_activity WHERE person_id = :'S') = 2 AND (SELECT count(*) FROM core.zz_activity2 WHERE person_id = :'S') = 1 AND (SELECT count(*) FROM core.zz_activity WHERE person_id = :'T') = 0, 'PM-08f every moved row went back to the original person');
 SELECT tt.assert((SELECT count(*) FROM core.person_merge_relationships WHERE operation_id = :'op' AND restored_at IS NULL) = 0 AND (SELECT count(*) FROM core.person_merge_relationships WHERE operation_id = :'op') = 3, 'PM-08g the ledger is kept and every row is marked restored');
 SELECT tt.assert((SELECT person_id FROM core.zz_invoice WHERE id = :'ZI1') = :'S' AND (SELECT person_id FROM core.zz_clinical WHERE id = :'ZC1') = :'S' AND (SELECT person_id FROM core.zz_history WHERE id = :'ZH1') = :'S', 'PM-08h financial, clinical and historical rows were never rewritten by the merge or by the unmerge');
 SELECT tt.assert((SELECT count(*) FROM core.consent_records) = :n_consent AND (SELECT count(*) FROM core.consent_records WHERE person_id = :'S') = 3 AND core.has_consent(:'S', 'marketing_messages') AND NOT core.has_consent(:'T', 'marketing_messages'), 'PM-08i consent ownership after the unmerge is exactly as before the merge; merge and unmerge created no consent record');
-SELECT tt.assert((SELECT status FROM core.person_merge_operations WHERE id = :'op') = 'REVERSED' AND (SELECT reversed_by FROM core.person_merge_operations WHERE id = :'op') = :'M4' AND (SELECT count(*) FROM core.person_merges WHERE merged_id = :'S') = 1, 'PM-08j the operation is REVERSED by M4 and the append-only merge record is kept as evidence');
-SELECT tt.assert((SELECT count(*) FROM core.audit_log WHERE action = 'person.unmerged' AND details->>'operation_id' = :'op' AND actor_id = :'M4') = 1, 'PM-08k the unmerge is audited');
-SELECT tt.assert(core.person_unmerge(:'op', 'second call') = 'ALREADY_REVERSED', 'PM-08l unmerging twice returns ALREADY_REVERSED and changes nothing');
-SELECT tt.expect_message(format($q$SELECT core.person_merge_execute(%L)$q$, :'op'), '23000', '%only an APPROVED operation can be executed%', 'PM-08m a REVERSED operation cannot be executed again');
+SELECT tt.assert((SELECT status FROM core.person_merge_operations WHERE id = :'op') = 'REVERSED' AND (SELECT reversed_by FROM core.person_merge_operations WHERE id = :'op') = :'M2' AND (SELECT count(*) FROM core.person_merges WHERE merged_id = :'S') = 1 AND (SELECT status FROM core.person_unmerge_operations WHERE id = :'u') = 'EXECUTED', 'PM-08j the merge operation is REVERSED by the executor M2, its unmerge operation is EXECUTED, and the append-only merge record is kept as evidence');
+SELECT tt.assert((SELECT count(*) FROM core.audit_log WHERE action = 'person.unmerged' AND details->>'operation_id' = :'op' AND details->>'unmerge_operation_id' = :'u' AND actor_id = :'M2') = 1, 'PM-08k the unmerge is audited with both operation ids, the executor, and the proposer and approver');
+SELECT tt.assert(core.person_unmerge_execute(:'u') = 'ALREADY_REVERSED', 'PM-08l executing the same unmerge twice returns ALREADY_REVERSED and changes nothing');
+SELECT tt.expect_message(format($q$SELECT core.person_merge_execute(%L)$q$, :'op'), '23000', '%only an APPROVED operation can be executed%', 'PM-08m a REVERSED merge operation cannot be executed again');
 SELECT tt.expect_sqlstate(format($q$UPDATE core.person_merge_relationships SET restored_at = NULL WHERE operation_id = %L$q$, :'op'), '23000', 'PM-08n a restored ledger row cannot be reopened (restored_at is set once)');
 -- the same pair can be merged again by a new operation after an unmerge
 SELECT tt.merge(:'T', :'S', 'merge again after unmerge', :'M1', :'M2', :'M3') AS op2 \gset
@@ -363,34 +387,41 @@ ROLLBACK;
 BEGIN; SELECT tt.person_fixture_tables(); SELECT core.set_tenant(:'A'); SELECT tt.person_scenario(); SET LOCAL ROLE app_runtime;
 SELECT core.set_actor(:'M1');
 SELECT core.person_merge_propose(:'S', :'T', 'never executed', 'key-pm-08-op-0001') AS op \gset
-SELECT tt.expect_message(format($q$SELECT core.person_unmerge(%L, 'not executed')$q$, :'op'), '23000', '%only an EXECUTED operation can be reversed%', 'PM-08p only an EXECUTED operation can be reversed');
+SELECT tt.expect_message(format($q$SELECT core.person_unmerge_propose(%L, 'not executed', 'key-pm-08p-00001')$q$, :'op'), '23000', '%needs an EXECUTED merge operation%', 'PM-08p only an EXECUTED merge operation can be unmerged');
 ROLLBACK;
 -- ambiguous state: a moved row was repointed after the merge -> reject, preserve evidence, change nothing
 BEGIN; SELECT tt.person_fixture_tables(); SELECT core.set_tenant(:'A'); SELECT tt.person_scenario(); SET LOCAL ROLE app_runtime;
 SELECT tt.merge(:'T', :'S', 'will become ambiguous', :'M1', :'M2', :'M3') AS op \gset
+SELECT tt.unmerge_prepare(:'op', 'try to unmerge an ambiguous state', :'M4', :'M1') AS u \gset
 UPDATE core.zz_activity SET person_id = :'U' WHERE id = :'ZA1';
-SELECT core.set_actor(:'M4');
-SELECT tt.assert(core.person_unmerge(:'op', 'try to unmerge an ambiguous state') = 'REJECTED', 'PM-08q an unmerge whose moved row was repointed afterwards is REJECTED');
-SELECT tt.assert((SELECT status FROM core.persons WHERE id = :'S') = 'MERGED' AND (SELECT status FROM core.person_merge_operations WHERE id = :'op') = 'EXECUTED', 'PM-08r the rejection changed no person and the operation stays EXECUTED');
+SELECT core.set_actor(:'M2');
+SELECT tt.assert(core.person_unmerge_execute(:'u') = 'REJECTED', 'PM-08q an unmerge whose moved row was repointed afterwards is REJECTED');
+SELECT tt.assert((SELECT status FROM core.persons WHERE id = :'S') = 'MERGED' AND (SELECT status FROM core.person_merge_operations WHERE id = :'op') = 'EXECUTED', 'PM-08r the rejection changed no person and the merge operation stays EXECUTED');
 SELECT tt.assert((SELECT count(*) FROM core.zz_activity WHERE person_id = :'T') = 1 AND (SELECT person_id FROM core.zz_activity WHERE id = :'ZA1') = :'U' AND (SELECT count(*) FROM core.zz_activity2 WHERE person_id = :'T') = 1, 'PM-08s nothing was restored: the other moved rows stay with the survivor and the repointed row stays where the later change put it');
 SELECT tt.assert((SELECT count(*) FROM core.person_merge_relationships WHERE operation_id = :'op' AND restored_at IS NOT NULL) = 0, 'PM-08t no ledger row was marked restored');
-SELECT tt.assert((SELECT reversal_blocked_reason FROM core.person_merge_operations WHERE id = :'op') LIKE '%was repointed after the merge%' AND (SELECT reversal_blocked_at FROM core.person_merge_operations WHERE id = :'op') IS NOT NULL, 'PM-08u the blocker is stored on the operation as evidence');
-SELECT tt.assert((SELECT count(*) FROM core.audit_log WHERE action = 'person.unmerge_rejected' AND details->>'operation_id' = :'op' AND actor_id = :'M4') = 1, 'PM-08v the rejection is audited with the blockers');
+SELECT tt.assert((SELECT reversal_blocked_reason FROM core.person_merge_operations WHERE id = :'op') LIKE '%was repointed after the merge%' AND (SELECT reversal_blocked_at FROM core.person_merge_operations WHERE id = :'op') IS NOT NULL, 'PM-08u the blocker is stored on the merge operation as evidence');
+SELECT tt.assert((SELECT count(*) FROM core.audit_log WHERE action = 'person.unmerge_rejected' AND details->>'operation_id' = :'op' AND actor_id = :'M2') = 1, 'PM-08v the rejection is audited with the blockers');
 SELECT tt.assert((SELECT count(*) FROM core.audit_log WHERE action = 'person.unmerged') = 0, 'PM-08w no unmerge was recorded');
+SELECT tt.assert((SELECT status FROM core.person_unmerge_operations WHERE id = :'u') = 'REJECTED' AND (SELECT rejected_by FROM core.person_unmerge_operations WHERE id = :'u') = :'M2' AND (SELECT rejection_reason FROM core.person_unmerge_operations WHERE id = :'u') LIKE '%repointed%', 'PM-08w2 the unmerge operation is REJECTED by the third person with the blockers as its reason');
+SELECT tt.assert(core.person_unmerge_execute(:'u') = 'REJECTED', 'PM-08w3 executing a rejected unmerge again returns REJECTED and changes nothing (no retry loop, no forced reversal)');
+SELECT core.set_actor(:'M4');
+SELECT core.person_unmerge_propose(:'op', 'second attempt after a rejection', 'key-pm-08w4-00001') AS u2 \gset
+SELECT tt.assert((SELECT status FROM core.person_unmerge_operations WHERE id = :'u2') = 'PROPOSED', 'PM-08w4 a rejected unmerge frees the slot: a new proposal (and a new approval) is needed');
 ROLLBACK;
 -- ambiguous state: the phone of the merged person is now held by another ACTIVE person
 BEGIN; SELECT tt.person_fixture_tables(); SELECT core.set_tenant(:'A'); SELECT tt.person_scenario(); SET LOCAL ROLE app_runtime;
 SELECT tt.merge(:'T', :'S', 'phone will be taken', :'M1', :'M2', :'M3') AS op \gset
 INSERT INTO core.persons (tenant_id, display_name, phone_e164) VALUES (:'A', 'New holder', '+249933333333');
-SELECT core.set_actor(:'M4');
-SELECT core.person_unmerge(:'op', 'phone collision') AS res \gset
+SELECT tt.unmerge(:'op', 'phone collision', :'M4', :'M1', :'M2') AS res \gset
 SELECT tt.assert(:'res' = 'REJECTED' AND (SELECT status FROM core.persons WHERE id = :'S') = 'MERGED' AND (SELECT reversal_blocked_reason FROM core.person_merge_operations WHERE id = :'op') LIKE '%phone number%', 'PM-08x an unmerge that would give two ACTIVE persons the same phone is REJECTED and keeps the merge');
 ROLLBACK;
 -- the corrective workflow for a rejected unmerge is NOT implemented: nothing can edit the evidence or force the state
 BEGIN; SELECT tt.person_fixture_tables(); SELECT core.set_tenant(:'A'); SELECT tt.person_scenario(); SET LOCAL ROLE app_runtime;
 SELECT tt.merge(:'T', :'S', 'no forced reversal', :'M1', :'M2', :'M3') AS op \gset
 SELECT tt.expect_sqlstate(format($q$UPDATE core.persons SET status = 'ACTIVE', merged_into = NULL WHERE id = %L$q$, :'S'), '23000', 'PM-08y a person cannot be forced back to ACTIVE while its operation is EXECUTED');
-SELECT tt.expect_sqlstate(format($q$UPDATE core.person_merge_operations SET status = 'REVERSED', reversed_by = %L, reversal_reason = 'forced' WHERE id = %L$q$, :'M4', :'op'), '42501', 'PM-08z the runtime cannot set REVERSED without the function (no session actor with the right, no privilege on the column path used by the guard)');
+SELECT core.set_actor(:'M4');
+SELECT tt.expect_sqlstate(format($q$UPDATE core.person_merge_operations SET status = 'REVERSED', reversed_by = %L, reversal_reason = 'forced' WHERE id = %L$q$, :'M5', :'op'), '42501', 'PM-08z naming someone other than the session actor in reversed_by is refused (42501)');
+SELECT tt.expect_sqlstate($q$SELECT core.person_unmerge(gen_random_uuid(), 'old single-call unmerge')$q$, '42883', 'PM-08z2 the old single-call core.person_unmerge(uuid, text), which needed person.merge only, no longer exists');
 ROLLBACK;
 
 -- ================================================================ PM-09 privileges, RLS and immutability of the new tables and functions
@@ -407,13 +438,21 @@ SELECT tt.assert(core.current_actor_id() IS NULL, 'PM-09g control: current_actor
 SELECT tt.expect_sqlstate($q$SELECT core.person_merge_propose('00000000-0000-7000-8000-0000000c1001', '00000000-0000-7000-8000-0000000c1002', 'no tenant', 'key-pm-09-op-0001')$q$, '42501', 'PM-09h with no tenant context a proposal raises');
 SELECT tt.expect_sqlstate($q$SELECT core.set_actor(NULL)$q$, '22023', 'PM-09i the session actor cannot be set to NULL');
 ROLLBACK;
-SELECT tt.assert((SELECT bool_and(has_function_privilege('app_runtime', f, 'EXECUTE') AND NOT has_function_privilege('public', f, 'EXECUTE') AND NOT has_function_privilege('platform_admin', f, 'EXECUTE')) FROM unnest(ARRAY['core.person_merge_propose(uuid,uuid,text,text)', 'core.person_merge_approve(uuid)', 'core.person_merge_cancel(uuid,text)', 'core.person_merge_execute(uuid)', 'core.person_unmerge(uuid,text)', 'core.set_actor(uuid)', 'core.current_actor_id()', 'core.require_person_merge_actor(uuid)', 'core.person_merge_fingerprint(uuid,uuid,uuid)']) f), 'PM-09j the workflow functions are executable by the runtime only (not PUBLIC, not platform_admin)');
-SELECT tt.assert((SELECT bool_and(NOT has_function_privilege('app_runtime', f, 'EXECUTE') AND NOT has_function_privilege('public', f, 'EXECUTE')) FROM unnest(ARRAY['core.person_merge_operations_guard()', 'core.person_merge_relationships_guard()', 'core.person_registry_guard()']) f), 'PM-09k the new guard functions cannot be called directly by the runtime or PUBLIC');
+SELECT tt.assert((SELECT bool_and(has_function_privilege('app_runtime', f, 'EXECUTE') AND NOT has_function_privilege('public', f, 'EXECUTE') AND NOT has_function_privilege('platform_admin', f, 'EXECUTE')) FROM unnest(ARRAY['core.person_merge_propose(uuid,uuid,text,text)', 'core.person_merge_approve(uuid)', 'core.person_merge_cancel(uuid,text)', 'core.person_merge_execute(uuid)', 'core.person_unmerge_propose(uuid,text,text)', 'core.person_unmerge_approve(uuid)', 'core.person_unmerge_cancel(uuid,text)', 'core.person_unmerge_execute(uuid)', 'core.person_unmerge_fingerprint(uuid,uuid)', 'core.set_actor(uuid)', 'core.current_actor_id()', 'core.require_person_merge_actor(uuid)', 'core.person_merge_fingerprint(uuid,uuid,uuid)']) f), 'PM-09j the workflow functions are executable by the runtime only (not PUBLIC, not platform_admin)');
+SELECT tt.assert((SELECT bool_and(NOT has_function_privilege('app_runtime', f, 'EXECUTE') AND NOT has_function_privilege('public', f, 'EXECUTE')) FROM unnest(ARRAY['core.person_merge_operations_guard()', 'core.person_unmerge_operations_guard()', 'core.person_merge_reversal_consistency()', 'core.person_merge_relationships_guard()', 'core.person_registry_guard()']) f), 'PM-09k the new guard functions cannot be called directly by the runtime or PUBLIC');
 SELECT tt.assert((SELECT bool_and(NOT p.prosecdef) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace AND n.nspname = 'core' WHERE p.proname LIKE 'person\_%' OR p.proname IN ('set_actor', 'current_actor_id', 'require_person_merge_actor', 'unregistered_person_references', 'stale_person_registry_entries')), 'PM-09l none of the new functions is SECURITY DEFINER: every statement runs with the caller''s rights, RLS and guards');
 SELECT tt.assert(position('pg_constraint' IN pg_get_functiondef('core.person_merge_execute(uuid)'::regprocedure)) = 0 AND position('information_schema' IN pg_get_functiondef('core.person_merge_execute(uuid)'::regprocedure)) = 0 AND position('person_relationship_registry' IN pg_get_functiondef('core.person_merge_execute(uuid)'::regprocedure)) > 0 AND position('REPOINTABLE' IN pg_get_functiondef('core.person_merge_execute(uuid)'::regprocedure)) > 0, 'PM-09m the merge reads its relationships from the registry (REPOINTABLE only) and never discovers foreign keys to update them blindly');
 
+SELECT tt.assert(NOT has_table_privilege('public', 'core.person_unmerge_operations', 'SELECT') AND NOT has_table_privilege('platform_admin', 'core.person_unmerge_operations', 'SELECT') AND NOT has_table_privilege('app_runtime', 'core.person_unmerge_operations', 'DELETE') AND NOT has_table_privilege('app_runtime', 'core.person_unmerge_operations', 'TRUNCATE') AND NOT has_table_privilege('app_runtime', 'core.person_unmerge_operations', 'REFERENCES') AND NOT has_table_privilege('app_runtime', 'core.person_unmerge_operations', 'TRIGGER'), 'PM-09n unmerge operations: nothing to PUBLIC or platform_admin; the runtime cannot delete, truncate, reference or attach triggers');
+SELECT tt.assert((SELECT bool_and(NOT has_column_privilege('app_runtime', 'core.person_unmerge_operations', c, 'UPDATE')) FROM unnest(ARRAY['id', 'tenant_id', 'merge_operation_id', 'source_person_id', 'target_person_id', 'reason', 'idempotency_key', 'proposed_by', 'proposed_at', 'created_at']) c) AND (SELECT bool_and(has_column_privilege('app_runtime', 'core.person_unmerge_operations', c, 'UPDATE')) FROM unnest(ARRAY['status', 'approved_by', 'approved_at', 'approval_fingerprint', 'executed_by', 'executed_at', 'rejected_by', 'rejected_at', 'rejection_reason', 'invalidated_reason']) c), 'PM-09o the runtime can update only the status and the workflow columns of an unmerge operation; the operation details (merge, source, target, reason, proposer, key) have no UPDATE privilege');
+SELECT tt.assert((SELECT bool_and(relrowsecurity AND relforcerowsecurity) FROM pg_class WHERE oid = 'core.person_unmerge_operations'::regclass) AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'core' AND tablename = 'person_unmerge_operations') = 1 AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'core' AND tablename = 'person_unmerge_operations' AND policyname = 'tenant_isolation') = 1, 'PM-09p RLS is enabled and forced on person_unmerge_operations with the tenant_isolation policy only');
+BEGIN; SET LOCAL ROLE platform_admin;
+SELECT tt.expect_sqlstate($q$SELECT count(*) FROM core.person_unmerge_operations$q$, '42501', 'PM-09q the platform operator cannot read unmerge operations');
+ROLLBACK;
+SELECT tt.assert((SELECT c.relowner = 'app_migrator'::regrole FROM pg_class c WHERE c.oid = 'core.person_unmerge_operations'::regclass) AND (SELECT bool_and(NOT p.prosecdef AND p.proowner = 'app_migrator'::regrole) FROM pg_proc p WHERE p.oid IN ('core.person_unmerge_propose(uuid,text,text)'::regprocedure, 'core.person_unmerge_approve(uuid)'::regprocedure, 'core.person_unmerge_cancel(uuid,text)'::regprocedure, 'core.person_unmerge_execute(uuid)'::regprocedure, 'core.person_unmerge_fingerprint(uuid,uuid)'::regprocedure)), 'PM-09r the unmerge table and functions are owned by the migration owner and none is SECURITY DEFINER');
+
 -- ================================================================ PM-10 the relationship registry and its schema guard
-SELECT tt.assert((SELECT count(*) FROM core.person_relationship_registry WHERE classification = 'REPOINTABLE') = 0 AND (SELECT count(*) FROM core.person_relationship_registry) = 6, 'PM-10a today every relationship to a person is IMMUTABLE_HISTORICAL (six rows, none repointable): no domain table exists yet');
+SELECT tt.assert((SELECT count(*) FROM core.person_relationship_registry WHERE classification = 'REPOINTABLE') = 0 AND (SELECT count(*) FROM core.person_relationship_registry) = 8, 'PM-10a today every relationship to a person is IMMUTABLE_HISTORICAL (eight rows, none repointable): no domain table exists yet');
 SELECT tt.assert((SELECT count(*) FROM core.unregistered_person_references()) = 0, 'PM-10b SCHEMA GUARD: every foreign key to core.persons has a registry classification (an unclassified new FK would fail here)');
 SELECT tt.assert((SELECT count(*) FROM core.stale_person_registry_entries()) = 0, 'PM-10c SCHEMA GUARD: no registry row points at a foreign key that no longer exists');
 BEGIN; SELECT tt.person_fixture_tables();
@@ -435,6 +474,263 @@ ROLLBACK;
 BEGIN; SET LOCAL ROLE app_runtime;
 SELECT tt.expect_sqlstate($q$INSERT INTO core.person_relationship_registry (ref_schema, ref_table, ref_column, classification, handling) VALUES ('core', 'persons', 'x', 'IMMUTABLE_HISTORICAL', 'a valid handling text')$q$, '42501', 'PM-10m the runtime cannot write the registry');
 SELECT tt.expect_sqlstate($q$UPDATE core.person_relationship_registry SET classification = 'REPOINTABLE'$q$, '42501', 'PM-10n the runtime cannot reclassify a relationship');
-SELECT tt.assert((SELECT count(*) FROM core.person_relationship_registry) = 6, 'PM-10o the runtime can read the registry');
+SELECT tt.assert((SELECT count(*) FROM core.person_relationship_registry) = 8, 'PM-10o the runtime can read the registry');
 ROLLBACK;
 SELECT tt.assert(NOT has_table_privilege('public', 'core.person_relationship_registry', 'SELECT') AND NOT has_table_privilege('app_runtime', 'core.person_relationship_registry', 'INSERT') AND NOT has_table_privilege('app_runtime', 'core.person_relationship_registry', 'UPDATE') AND NOT has_table_privilege('app_runtime', 'core.person_relationship_registry', 'DELETE') AND has_table_privilege('app_runtime', 'core.person_relationship_registry', 'SELECT') AND has_table_privilege('platform_admin', 'core.person_relationship_registry', 'SELECT') AND NOT has_table_privilege('platform_admin', 'core.person_relationship_registry', 'INSERT'), 'PM-10p registry privileges: read-only for the runtime and the platform operator, nothing to PUBLIC');
+
+-- ================================================================ PM-11 unmerge separation of duties: proposer, approver and executor are three different people
+BEGIN; SELECT tt.person_fixture_tables(); SELECT core.set_tenant(:'A'); SELECT tt.person_scenario(); SET LOCAL ROLE app_runtime;
+SELECT tt.merge(:'T', :'S', 'unmerge sod tests', :'M1', :'M2', :'M3') AS op \gset
+SELECT core.set_actor(:'M4');
+SELECT core.person_unmerge_propose(:'op', 'unmerge sod tests', 'key-pm-11-op-0001') AS u \gset
+SELECT tt.expect_message(format($q$SELECT core.person_unmerge_approve(%L)$q$, :'u'), '23000', '%approver must differ from the proposer%', 'PM-11a the proposer cannot approve their own unmerge');
+SELECT core.set_actor(:'M5');
+SELECT tt.expect_sqlstate(format($q$SELECT core.person_unmerge_approve(%L)$q$, :'u'), '42501', 'PM-11b an ACTIVE staff user without person.merge cannot approve an unmerge');
+SELECT core.set_actor(:'M1');
+SELECT tt.expect_message(format($q$SELECT core.person_unmerge_execute(%L)$q$, :'u'), '23000', '%only an APPROVED unmerge operation can be executed%', 'PM-11c an unmerge that is not approved cannot be executed');
+SELECT core.person_unmerge_approve(:'u');
+SELECT tt.expect_message(format($q$SELECT core.person_unmerge_execute(%L)$q$, :'u'), '23000', '%executor must differ from the proposer and the approver%', 'PM-11d the approver cannot execute the unmerge');
+SELECT core.set_actor(:'M4');
+SELECT tt.expect_message(format($q$SELECT core.person_unmerge_execute(%L)$q$, :'u'), '23000', '%executor must differ from the proposer and the approver%', 'PM-11e the proposer cannot execute the unmerge');
+SELECT tt.expect_message(format($q$SELECT core.person_unmerge_approve(%L)$q$, :'u'), '23000', '%only a PROPOSED unmerge operation can be approved%', 'PM-11e2 an approved unmerge cannot be approved again by someone else (no second approval path)');
+SELECT core.set_actor(:'MB');
+SELECT tt.expect_sqlstate(format($q$SELECT core.person_unmerge_execute(%L)$q$, :'u'), '42501', 'PM-11f an executor holding person.merge for one branch only cannot execute (whole tenant needed)');
+SELECT tt.assert((SELECT status FROM core.persons WHERE id = :'S') = 'MERGED' AND (SELECT status FROM core.person_merge_operations WHERE id = :'op') = 'EXECUTED' AND (SELECT status FROM core.person_unmerge_operations WHERE id = :'u') = 'APPROVED' AND (SELECT count(*) FROM core.person_merge_relationships WHERE restored_at IS NOT NULL) = 0, 'PM-11g every refused step left the person MERGED, the merge EXECUTED, the unmerge APPROVED and nothing restored');
+SELECT core.set_actor(:'M3');
+SELECT tt.expect_sqlstate(format($q$UPDATE core.person_unmerge_operations SET status = 'EXECUTED', executed_by = %L WHERE id = %L$q$, :'M2', :'u'), '42501', 'PM-11h an executor column naming someone other than the session actor is refused');
+SELECT tt.assert(core.person_unmerge_execute(:'u') = 'REVERSED', 'PM-11i M4 proposed, M1 approved, M3 executed: three different people execute the exact approved unmerge');
+SELECT tt.assert((SELECT proposed_by FROM core.person_unmerge_operations WHERE id = :'u') = :'M4' AND (SELECT approved_by FROM core.person_unmerge_operations WHERE id = :'u') = :'M1' AND (SELECT executed_by FROM core.person_unmerge_operations WHERE id = :'u') = :'M3' AND (SELECT status FROM core.persons WHERE id = :'S') = 'ACTIVE', 'PM-11j the operation records proposer, approver and executor and the person is ACTIVE again');
+ROLLBACK;
+-- the CHECK constraints stand behind the triggers: each equality has its own named constraint (guard trigger off in this block, so the CHECK is what refuses)
+BEGIN; SELECT tt.person_fixture_tables(); SELECT core.set_tenant(:'A'); SELECT tt.person_scenario(); SET LOCAL ROLE app_runtime;
+SELECT tt.merge(:'T', :'S', 'unmerge check constraints', :'M1', :'M2', :'M3') AS op \gset
+RESET ROLE;
+ALTER TABLE core.person_unmerge_operations DISABLE TRIGGER person_unmerge_operations_guard;
+SELECT tt.expect_constraint(format($q$INSERT INTO core.person_unmerge_operations (tenant_id, merge_operation_id, source_person_id, target_person_id, reason, idempotency_key, status, proposed_by, approved_by, approval_fingerprint) VALUES (%L, %L, %L, %L, 'x reason', 'key-pm-11k-00001', 'APPROVED', %L, %L, 'f')$q$, :'A', :'op', :'S', :'T', :'M4', :'M4'), 'person_unmerge_ops_sod_proposer_approver_check', 'PM-11k CHECK: the unmerge approver cannot be the proposer');
+SELECT tt.expect_constraint(format($q$INSERT INTO core.person_unmerge_operations (tenant_id, merge_operation_id, source_person_id, target_person_id, reason, idempotency_key, status, proposed_by, approved_by, approval_fingerprint, executed_by) VALUES (%L, %L, %L, %L, 'x reason', 'key-pm-11l-00001', 'EXECUTED', %L, %L, 'f', %L)$q$, :'A', :'op', :'S', :'T', :'M4', :'M1', :'M1'), 'person_unmerge_ops_sod_approver_executor_check', 'PM-11l CHECK: the unmerge executor cannot be the approver');
+SELECT tt.expect_constraint(format($q$INSERT INTO core.person_unmerge_operations (tenant_id, merge_operation_id, source_person_id, target_person_id, reason, idempotency_key, status, proposed_by, approved_by, approval_fingerprint, executed_by) VALUES (%L, %L, %L, %L, 'x reason', 'key-pm-11m-00001', 'EXECUTED', %L, %L, 'f', %L)$q$, :'A', :'op', :'S', :'T', :'M4', :'M1', :'M4'), 'person_unmerge_ops_sod_proposer_executor_check', 'PM-11m CHECK: the unmerge executor cannot be the proposer');
+SELECT tt.expect_constraint(format($q$INSERT INTO core.person_unmerge_operations (tenant_id, merge_operation_id, source_person_id, target_person_id, reason, idempotency_key, status, proposed_by, approved_by, approval_fingerprint, rejected_by, rejected_at, rejection_reason) VALUES (%L, %L, %L, %L, 'x reason', 'key-pm-11n-00001', 'REJECTED', %L, %L, 'f', %L, now(), 'blocked here')$q$, :'A', :'op', :'S', :'T', :'M4', :'M1', :'M4'), 'person_unmerge_ops_sod_rejector_check', 'PM-11n CHECK: whoever rejects at execution cannot be the proposer');
+SELECT tt.expect_constraint(format($q$INSERT INTO core.person_unmerge_operations (tenant_id, merge_operation_id, source_person_id, target_person_id, reason, idempotency_key, status, proposed_by, approved_by) VALUES (%L, %L, %L, %L, 'x reason', 'key-pm-11o-00001', 'APPROVED', %L, %L)$q$, :'A', :'op', :'S', :'T', :'M4', :'M1'), 'person_unmerge_ops_state_check', 'PM-11o CHECK: an APPROVED unmerge carries its approval fingerprint');
+SELECT tt.expect_constraint(format($q$INSERT INTO core.person_unmerge_operations (tenant_id, merge_operation_id, source_person_id, target_person_id, reason, idempotency_key, proposed_by) VALUES (%L, %L, %L, %L, 'x reason', 'key-pm-11p-00001', %L)$q$, :'A', :'op', :'S', :'S', :'M4'), 'person_unmerge_ops_distinct_check', 'PM-11p CHECK: source and target of an unmerge are different persons');
+SELECT tt.expect_error(format($q$INSERT INTO core.person_unmerge_operations (tenant_id, merge_operation_id, source_person_id, target_person_id, reason, idempotency_key, status, proposed_by) VALUES (%L, %L, %L, %L, 'x reason', 'key-pm-11q-00001', 'DONE', %L)$q$, :'A', :'op', :'S', :'T', :'M4'), 'PM-11q CHECK: an unknown status is refused');
+SELECT tt.expect_constraint(format($q$INSERT INTO core.person_unmerge_operations (tenant_id, merge_operation_id, source_person_id, target_person_id, reason, idempotency_key, proposed_by) VALUES (%L, %L, %L, %L, 'x reason', 'short', %L)$q$, :'A', :'op', :'S', :'T', :'M4'), 'person_unmerge_ops_key_check', 'PM-11p2 CHECK: an idempotency key shorter than 8 characters is refused');
+SELECT tt.expect_constraint(format($q$INSERT INTO core.person_unmerge_operations (tenant_id, merge_operation_id, source_person_id, target_person_id, reason, idempotency_key, proposed_by) VALUES (%L, %L, %L, %L, 'xx', 'key-pm-11p3-0001', %L)$q$, :'A', :'op', :'S', :'T', :'M4'), 'person_unmerge_ops_reason_check', 'PM-11p3 CHECK: a reason shorter than 3 characters is refused');
+SELECT tt.expect_constraint(format($q$INSERT INTO core.person_unmerge_operations (tenant_id, merge_operation_id, source_person_id, target_person_id, reason, idempotency_key, proposed_by, invalidated_reason) VALUES (%L, %L, %L, %L, 'x reason', 'key-pm-11p4-0001', %L, 'stray invalidation')$q$, :'A', :'op', :'S', :'T', :'M4'), 'person_unmerge_ops_invalidated_check', 'PM-11p4 CHECK: an invalidation reason on a row that is not INVALIDATED is refused');
+SELECT tt.expect_constraint(format($q$INSERT INTO core.person_unmerge_operations (tenant_id, merge_operation_id, source_person_id, target_person_id, reason, idempotency_key, proposed_by, rejected_by, rejected_at, rejection_reason) VALUES (%L, %L, %L, %L, 'x reason', 'key-pm-11p5-0001', %L, %L, now(), 'stray rejection')$q$, :'A', :'op', :'S', :'T', :'M4', :'M1'), 'person_unmerge_ops_rejected_check', 'PM-11p5 CHECK: rejection columns on a row that is not REJECTED are refused');
+INSERT INTO core.person_unmerge_operations (tenant_id, merge_operation_id, source_person_id, target_person_id, reason, idempotency_key, status, proposed_by, approved_by, approval_fingerprint, executed_by) VALUES (:'A', :'op', :'S', :'T', 'x reason', 'key-pm-11r-00001', 'EXECUTED', :'M4', :'M1', 'f', :'M3');
+SELECT tt.assert((SELECT count(*) FROM core.person_unmerge_operations) = 1, 'PM-11r control: three distinct identities satisfy every named constraint');
+SELECT tt.expect_message(format($q$INSERT INTO core.person_unmerge_operations (tenant_id, merge_operation_id, source_person_id, target_person_id, reason, idempotency_key, status, proposed_by, approved_by, approval_fingerprint, executed_by) VALUES (%L, %L, %L, %L, 'x reason', 'key-pm-11s-00001', 'EXECUTED', %L, %L, 'f', %L)$q$, :'A', :'op', :'S', :'T', :'M4', :'M1', :'M3'), '23505', '%person_unmerge_ops_live_merge_uq%', 'PM-11s the named partial index allows one EXECUTED unmerge per merge operation');
+ROLLBACK;
+-- no permission is granted automatically and the tenant ceiling still applies
+SELECT tt.assert((SELECT count(*) FROM core.permissions WHERE code LIKE 'person.%') = 1 AND (SELECT sensitive FROM core.permissions WHERE code = 'person.merge') IS TRUE AND (SELECT count(*) FROM core.role_permissions WHERE permission_code = 'person.merge' AND role_id IN (SELECT id FROM core.roles WHERE kind = 'SYSTEM')) = 0, 'PM-11t unmerge introduces no new permission code: person.merge (SENSITIVE) is the only person permission and no SYSTEM role was granted it');
+BEGIN; SELECT tt.person_fixture_tables(); SELECT core.set_tenant(:'A'); SELECT tt.person_scenario(); SET LOCAL ROLE app_runtime;
+SELECT tt.merge(:'T', :'S', 'ceiling check', :'M1', :'M2', :'M3') AS op \gset
+RESET ROLE;
+DELETE FROM core.tenant_permissions WHERE tenant_id = :'A' AND permission_code = 'person.merge';
+SET LOCAL ROLE app_runtime;
+SELECT tt.assert(NOT core.has_permission(:'M4', 'person.merge') AND NOT core.has_permission(:'M1', 'person.merge'), 'PM-11u lowering the tenant ceiling removes person.merge from every role, custom roles included');
+SELECT core.set_actor(:'M4');
+SELECT tt.expect_sqlstate(format($q$SELECT core.person_unmerge_propose(%L, 'ceiling lowered', 'key-pm-11u-00001')$q$, :'op'), '42501', 'PM-11v with person.merge outside the tenant ceiling nobody can propose an unmerge');
+ROLLBACK;
+
+-- ================================================================ PM-12 an approved unmerge is invalidated by any material change to what it was approved for
+BEGIN; SELECT tt.person_fixture_tables(); SELECT core.set_tenant(:'A'); SELECT tt.person_scenario(); SET LOCAL ROLE app_runtime;
+SELECT tt.merge(:'T', :'S', 'invalidation', :'M1', :'M2', :'M3') AS op \gset
+SELECT tt.unmerge_prepare(:'op', 'invalidation (target changes)', :'M4', :'M1') AS u1 \gset
+UPDATE core.persons SET display_name = 'Target renamed after approval' WHERE id = :'T';
+SELECT core.set_actor(:'M2');
+SELECT tt.assert(core.person_unmerge_execute(:'u1') = 'INVALIDATED', 'PM-12a executing an approval that predates a change of the target person returns INVALIDATED');
+SELECT tt.assert((SELECT status FROM core.person_unmerge_operations WHERE id = :'u1') = 'INVALIDATED' AND (SELECT status FROM core.persons WHERE id = :'S') = 'MERGED' AND (SELECT status FROM core.person_merge_operations WHERE id = :'op') = 'EXECUTED' AND (SELECT count(*) FROM core.person_merge_relationships WHERE restored_at IS NOT NULL) = 0, 'PM-12b nothing was reversed, nothing was restored, and the unmerge is INVALIDATED');
+SELECT tt.assert((SELECT count(*) FROM core.audit_log WHERE action = 'person.unmerge_invalidated' AND details->>'unmerge_operation_id' = :'u1') = 1, 'PM-12c the invalidation is audited');
+SELECT tt.expect_message(format($q$SELECT core.person_unmerge_execute(%L)$q$, :'u1'), '23000', '%only an APPROVED unmerge operation can be executed%', 'PM-12d an INVALIDATED unmerge can never be executed (final)');
+SELECT tt.expect_message(format($q$SELECT core.person_unmerge_approve(%L)$q$, :'u1'), '23000', '%only a PROPOSED unmerge operation can be approved%', 'PM-12e an INVALIDATED unmerge can never be approved again');
+SELECT tt.assert(tt.unmerge(:'op', 'invalidation (fresh proposal)', :'M4', :'M1', :'M2') = 'REVERSED', 'PM-12f a new proposal approved after the change executes normally');
+ROLLBACK;
+BEGIN; SELECT tt.person_fixture_tables(); SELECT core.set_tenant(:'A'); SELECT tt.person_scenario(); SET LOCAL ROLE app_runtime;
+SELECT tt.merge(:'T', :'S', 'invalidation by scope', :'M1', :'M2', :'M3') AS op \gset
+SELECT tt.unmerge_prepare(:'op', 'invalidation (the set of rows to restore changes)', :'M4', :'M1') AS u \gset
+RESET ROLE;
+ALTER TABLE core.person_merge_relationships DISABLE TRIGGER USER;
+DELETE FROM core.person_merge_relationships WHERE id = (SELECT id FROM core.person_merge_relationships WHERE operation_id = :'op' ORDER BY id LIMIT 1);
+ALTER TABLE core.person_merge_relationships ENABLE TRIGGER USER;
+SET LOCAL ROLE app_runtime;
+SELECT core.set_actor(:'M2');
+SELECT tt.assert(core.person_unmerge_execute(:'u') = 'INVALIDATED', 'PM-12g a change of the SCOPE (the ledger rows to restore) after the approval invalidates it');
+ROLLBACK;
+BEGIN; SELECT tt.person_fixture_tables(); SELECT core.set_tenant(:'A'); SELECT tt.person_scenario(); SET LOCAL ROLE app_runtime;
+SELECT tt.merge(:'T', :'S', 'invalidation by operation details', :'M1', :'M2', :'M3') AS op \gset
+SELECT tt.unmerge_prepare(:'op', 'operation details are fixed once proposed', :'M4', :'M1') AS u \gset
+SELECT tt.expect_sqlstate(format($q$UPDATE core.person_unmerge_operations SET reason = 'a different reason' WHERE id = %L$q$, :'u'), '42501', 'PM-12h the runtime has no privilege to change the reason of an unmerge operation');
+SELECT tt.expect_sqlstate(format($q$UPDATE core.person_unmerge_operations SET target_person_id = %L WHERE id = %L$q$, :'U', :'u'), '42501', 'PM-12i the runtime has no privilege to change the target of an unmerge operation');
+SELECT tt.expect_sqlstate(format($q$UPDATE core.person_unmerge_operations SET merge_operation_id = %L WHERE id = %L$q$, :'op', :'u'), '42501', 'PM-12j the runtime has no privilege to change the merge operation an unmerge refers to');
+SELECT tt.expect_sqlstate(format($q$UPDATE core.person_unmerge_operations SET approval_fingerprint = 'forged' WHERE id = %L$q$, :'u'), '23000', 'PM-12k the stored approval fingerprint cannot be rewritten (the guard refuses every update of an APPROVED operation except its three exits)');
+RESET ROLE;
+SELECT tt.expect_message(format($q$UPDATE core.person_unmerge_operations SET reason = 'a different reason' WHERE id = %L$q$, :'u'), '23000', '%never change%', 'PM-12l even the table owner path is stopped: the details of an unmerge never change (trigger)');
+SELECT tt.expect_error(format($q$DELETE FROM core.person_unmerge_operations WHERE id = %L$q$, :'u'), 'PM-12m an unmerge operation cannot be deleted (trigger), also for the table owner');
+ROLLBACK;
+BEGIN; SELECT tt.person_fixture_tables(); SELECT core.set_tenant(:'A'); SELECT tt.person_scenario(); SET LOCAL ROLE app_runtime;
+SELECT tt.merge(:'T', :'S', 'duplicate unmerge', :'M1', :'M2', :'M3') AS op \gset
+SELECT core.set_actor(:'M4');
+SELECT core.person_unmerge_propose(:'op', 'first unmerge request', 'key-pm-12o-00001') AS ua \gset
+SELECT core.person_unmerge_propose(:'op', 'first unmerge request', 'key-pm-12o-00001') AS ub \gset
+SELECT tt.assert(:'ua' = :'ub' AND (SELECT count(*) FROM core.person_unmerge_operations) = 1, 'PM-12o the same key and the same request returns the same unmerge operation and writes one row');
+SELECT tt.expect_sqlstate(format($q$SELECT core.person_unmerge_propose(%L, 'a different reason', 'key-pm-12o-00001')$q$, :'op'), '23000', 'PM-12p the same key with a different reason is refused');
+SELECT tt.expect_message(format($q$SELECT core.person_unmerge_propose(%L, 'a second open unmerge', 'key-pm-12o-00002')$q$, :'op'), '23505', '%person_unmerge_ops_open_merge_uq%', 'PM-12q a second OPEN unmerge for the same merge is refused by the named index');
+SELECT core.person_unmerge_cancel(:'ua', 'not needed') AS c1 \gset
+SELECT core.person_unmerge_cancel(:'ua', 'not needed') AS c2 \gset
+SELECT tt.assert(:'c1' = 'INVALIDATED' AND :'c2' = 'ALREADY_INVALIDATED', 'PM-12r cancelling an open unmerge twice is a no-op the second time');
+SELECT core.person_unmerge_propose(:'op', 'a new request after the cancel', 'key-pm-12s-00001') AS ud \gset
+SELECT tt.assert((SELECT status FROM core.person_unmerge_operations WHERE id = :'ud') = 'PROPOSED', 'PM-12s a cancelled (INVALIDATED) unmerge frees the slot: a new proposal is possible and needs its own approval');
+ROLLBACK;
+
+-- ================================================================ PM-13 the merge operation cannot be reversed around the three-person unmerge
+BEGIN; SELECT tt.person_fixture_tables(); SELECT core.set_tenant(:'A'); SELECT tt.person_scenario(); SET LOCAL ROLE app_runtime;
+SELECT tt.merge(:'T', :'S', 'bypass attempts', :'M1', :'M2', :'M3') AS op \gset
+SELECT core.set_actor(:'M4');
+SELECT tt.expect_message(format($q$UPDATE core.person_merge_operations SET status = 'REVERSED', reversed_by = %L, reversal_reason = 'forced direct reversal' WHERE id = %L$q$, :'M4', :'op'), '23000', '%only under an APPROVED unmerge operation%', 'PM-13a a direct UPDATE to REVERSED with no unmerge operation at all is refused');
+SELECT core.person_unmerge_propose(:'op', 'bypass unmerge', 'key-pm-13-op-0001') AS u \gset
+SELECT tt.expect_message(format($q$UPDATE core.person_merge_operations SET status = 'REVERSED', reversed_by = %L, reversal_reason = 'bypass unmerge' WHERE id = %L$q$, :'M4', :'op'), '23000', '%only under an APPROVED unmerge operation%', 'PM-13b a PROPOSED (not approved) unmerge is not enough');
+SELECT core.set_actor(:'M1');
+SELECT core.person_unmerge_approve(:'u');
+SELECT tt.expect_message(format($q$UPDATE core.person_merge_operations SET status = 'REVERSED', reversed_by = %L, reversal_reason = 'bypass unmerge' WHERE id = %L$q$, :'M1', :'op'), '23000', '%must differ from the proposer and the approver of the unmerge%', 'PM-13c the approver cannot reverse the merge directly');
+SELECT core.set_actor(:'M4');
+SELECT tt.expect_message(format($q$UPDATE core.person_merge_operations SET status = 'REVERSED', reversed_by = %L, reversal_reason = 'bypass unmerge' WHERE id = %L$q$, :'M4', :'op'), '23000', '%must differ from the proposer and the approver of the unmerge%', 'PM-13d the proposer cannot reverse the merge directly');
+SELECT core.set_actor(:'M5');
+SELECT tt.expect_sqlstate(format($q$UPDATE core.person_merge_operations SET status = 'REVERSED', reversed_by = %L, reversal_reason = 'bypass unmerge' WHERE id = %L$q$, :'M5', :'op'), '42501', 'PM-13e a user without person.merge cannot reverse the merge directly');
+SELECT core.set_actor(:'M2');
+SELECT tt.expect_message(format($q$UPDATE core.person_merge_operations SET status = 'REVERSED', reversed_by = %L, reversal_reason = 'another reason' WHERE id = %L$q$, :'M2', :'op'), '23000', '%reason of the approved unmerge%', 'PM-13f the reversal reason must be the approved unmerge''s reason (the exact approved operation)');
+-- a third holder writes the exact approved reason directly: the row guard accepts the three identities, the deferred consistency check does not accept a reversal that did nothing else
+UPDATE core.person_merge_operations SET status = 'REVERSED', reversed_by = :'M2', reversal_reason = 'bypass unmerge' WHERE id = :'op';
+SELECT tt.expect_message($q$SET CONSTRAINTS core.person_merge_reversal_consistency IMMEDIATE$q$, '23000', '%needs its executed unmerge operation%', 'PM-13g a direct REVERSED update cannot be committed: the executed unmerge operation is missing (deferred check)');
+ROLLBACK;
+BEGIN; SELECT tt.person_fixture_tables(); SELECT core.set_tenant(:'A'); SELECT tt.person_scenario(); SET LOCAL ROLE app_runtime;
+SELECT tt.merge(:'T', :'S', 'bypass after change', :'M1', :'M2', :'M3') AS op \gset
+SELECT tt.unmerge_prepare(:'op', 'bypass after change', :'M4', :'M1') AS u \gset
+UPDATE core.persons SET email = 'changed@example.test' WHERE id = :'T';
+SELECT core.set_actor(:'M2');
+SELECT tt.expect_message(format($q$UPDATE core.person_merge_operations SET status = 'REVERSED', reversed_by = %L, reversal_reason = 'bypass after change' WHERE id = %L$q$, :'M2', :'op'), '23000', '%changed after the unmerge was approved%', 'PM-13h a direct reversal is refused when a person changed after the unmerge was approved');
+ROLLBACK;
+BEGIN; SELECT tt.person_fixture_tables(); SELECT core.set_tenant(:'A'); SELECT tt.person_scenario(); SET LOCAL ROLE app_runtime;
+SELECT tt.merge(:'T', :'S', 'half done reversal', :'M1', :'M2', :'M3') AS op \gset
+SELECT tt.unmerge_prepare(:'op', 'half done reversal', :'M4', :'M1') AS u \gset
+SELECT core.set_actor(:'M2');
+-- the third person reverses the merge row directly and reactivates the person but leaves the moved rows with the survivor: the commit is refused
+UPDATE core.person_merge_operations SET status = 'REVERSED', reversed_by = :'M2', reversal_reason = 'half done reversal' WHERE id = :'op';
+UPDATE core.persons SET status = 'ACTIVE', merged_into = NULL WHERE id = :'S';
+UPDATE core.person_unmerge_operations SET status = 'EXECUTED', executed_by = :'M2' WHERE id = :'u';
+SELECT tt.expect_message($q$SET CONSTRAINTS core.person_merge_reversal_consistency IMMEDIATE$q$, '23000', '%every moved row restored%', 'PM-13i even with the person ACTIVE and the unmerge EXECUTED, a reversal that left moved rows with the survivor cannot be committed');
+ROLLBACK;
+
+-- ================================================================ PM-14 the relationship registry cannot be changed by any runtime role: behavioural proof on real roles
+CREATE OR REPLACE FUNCTION tt.registry_writes_denied(p_role text) RETURNS integer
+LANGUAGE plpgsql AS $fn$
+DECLARE s text; n integer := 0;
+BEGIN
+  FOREACH s IN ARRAY ARRAY[
+    $q$INSERT INTO core.person_relationship_registry (ref_schema, ref_table, ref_column, classification, handling) VALUES ('core', 'persons', 'x', 'IMMUTABLE_HISTORICAL', 'a valid handling text')$q$,
+    $q$UPDATE core.person_relationship_registry SET classification = 'REPOINTABLE'$q$,
+    $q$UPDATE core.person_relationship_registry SET handling = 'rewritten handling note'$q$,
+    $q$DELETE FROM core.person_relationship_registry$q$,
+    $q$TRUNCATE core.person_relationship_registry$q$] LOOP
+    BEGIN
+      EXECUTE format('SET LOCAL ROLE %I', p_role);
+      EXECUTE s;
+      RESET ROLE;
+    EXCEPTION WHEN insufficient_privilege THEN
+      n := n + 1;
+    END;
+  END LOOP;
+  RETURN n;
+END $fn$;
+GRANT EXECUTE ON FUNCTION tt.registry_writes_denied(text) TO PUBLIC;
+BEGIN;
+SELECT count(*) AS n_registry FROM core.person_relationship_registry \gset
+SELECT tt.assert(tt.registry_writes_denied('app_runtime') = 5, 'PM-14a app_runtime is refused INSERT, both kinds of UPDATE, DELETE and TRUNCATE on the registry (42501 each)');
+SELECT tt.assert(tt.registry_writes_denied('app_relay') = 5, 'PM-14b app_relay is refused every write to the registry');
+SELECT tt.assert(tt.registry_writes_denied('app_reporting') = 5, 'PM-14c app_reporting is refused every write to the registry');
+SELECT tt.assert(tt.registry_writes_denied('platform_admin') = 5, 'PM-14d platform_admin is refused every write to the registry');
+SELECT tt.assert((SELECT count(*) FROM core.person_relationship_registry) = :n_registry, 'PM-14e after every attempt the registry has exactly the rows it had');
+ROLLBACK;
+SELECT tt.assert(NOT has_table_privilege('public', 'core.person_relationship_registry', 'SELECT') AND NOT has_table_privilege('public', 'core.person_relationship_registry', 'INSERT') AND NOT has_table_privilege('public', 'core.person_relationship_registry', 'UPDATE') AND NOT has_table_privilege('public', 'core.person_relationship_registry', 'DELETE') AND NOT has_table_privilege('public', 'core.person_relationship_registry', 'TRUNCATE'), 'PM-14f PUBLIC has no privilege at all on the registry');
+SELECT tt.assert((SELECT bool_and(NOT has_table_privilege(r, 'core.person_relationship_registry', p)) FROM unnest(ARRAY['app_runtime', 'app_relay', 'app_reporting', 'platform_admin']) r, unnest(ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) p), 'PM-14g no application role holds INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES or TRIGGER on the registry (privilege catalogue)');
+SELECT tt.assert((SELECT bool_and(NOT has_column_privilege(r, 'core.person_relationship_registry', a, 'UPDATE') AND NOT has_column_privilege(r, 'core.person_relationship_registry', a, 'INSERT')) FROM unnest(ARRAY['app_runtime', 'app_relay', 'app_reporting', 'platform_admin']) r, unnest(ARRAY['classification', 'handling', 'ref_table', 'ref_column', 'pk_column']) a), 'PM-14h no runtime role holds a column-level INSERT or UPDATE privilege on the registry either');
+SELECT tt.assert((SELECT c.relowner = 'app_migrator'::regrole AND cardinality(c.relacl) = 3 FROM pg_class c WHERE c.oid = 'core.person_relationship_registry'::regclass) AND (SELECT count(*) FROM pg_attribute WHERE attrelid = 'core.person_relationship_registry'::regclass AND attacl IS NOT NULL) = 0, 'PM-14i the registry is owned by app_migrator, its ACL has exactly three entries (owner, app_runtime read, platform_admin read) and no column ACL exists');
+SELECT tt.assert((SELECT bool_and(NOT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb) FROM pg_roles WHERE rolname IN ('app_migrator', 'app_runtime', 'app_relay', 'app_reporting', 'platform_admin')) AND (SELECT count(*) FROM pg_auth_members WHERE roleid = 'app_migrator'::regrole) = 0 AND (SELECT count(*) FROM pg_auth_members WHERE member = 'app_migrator'::regrole) = 0, 'PM-14j the five application roles cannot log in, are not superusers, do not bypass RLS, cannot create roles or databases, and nobody is a member of app_migrator: only the migration runner becomes the owner');
+BEGIN; SET LOCAL ROLE app_runtime;
+SELECT tt.assert(NOT pg_has_role('app_runtime', 'app_migrator', 'USAGE') AND NOT pg_has_role('app_runtime', 'app_migrator', 'MEMBER') AND NOT pg_has_role('app_runtime', 'platform_admin', 'MEMBER') AND NOT pg_has_role('app_relay', 'app_migrator', 'MEMBER') AND NOT pg_has_role('app_reporting', 'app_migrator', 'MEMBER') AND NOT pg_has_role('platform_admin', 'app_migrator', 'MEMBER'), 'PM-14k no application role is a member of the table owner: the runtime cannot become app_migrator (catalogue proof; the refusal of SET ROLE itself is proved from a real login session in RP-tests, because this SQL file runs in a superuser session where SET ROLE is not refused)');
+SELECT tt.expect_sqlstate($q$ALTER TABLE core.person_relationship_registry DISABLE TRIGGER ALL$q$, '42501', 'PM-14l the runtime cannot disable the registry triggers (not the owner)');
+SELECT tt.expect_sqlstate($q$ALTER TABLE core.person_relationship_registry ADD COLUMN zz text$q$, '42501', 'PM-14m the runtime cannot alter the registry table');
+SELECT tt.expect_sqlstate($q$DROP TABLE core.person_relationship_registry CASCADE$q$, '42501', 'PM-14n the runtime cannot drop the registry');
+SELECT tt.expect_sqlstate($q$CREATE FUNCTION core.zz_registry_writer() RETURNS void LANGUAGE sql AS 'DELETE FROM core.person_relationship_registry'$q$, '42501', 'PM-14o the runtime cannot create a function in schema core');
+SELECT tt.expect_sqlstate($q$SELECT set_config('session_replication_role', 'replica', true)$q$, '42501', 'PM-14p the runtime cannot switch off triggers for its session (session_replication_role is superuser-only)');
+GRANT DELETE ON core.person_relationship_registry TO app_runtime;
+RESET ROLE;
+SELECT tt.assert(NOT has_table_privilege('app_runtime', 'core.person_relationship_registry', 'DELETE'), 'PM-14q the runtime cannot grant itself DELETE: it holds no grant option, so PostgreSQL grants nothing (a warning, no change)');
+ROLLBACK;
+SELECT tt.assert((SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'core' AND p.prosecdef AND p.prosrc ILIKE '%person_relationship_registry%') = 0, 'PM-14r no SECURITY DEFINER function of schema core mentions the registry: there is no privileged path to write it');
+SELECT tt.assert((SELECT count(*) FROM pg_trigger t WHERE t.tgrelid = 'core.person_relationship_registry'::regclass AND NOT t.tgisinternal) = 1, 'PM-14s the registry has exactly one user trigger (the INSERT guard of 0012): nothing else is attached to it');
+-- history is protected too: even the owner path cannot delete a registry row that a transfer ledger row refers to
+BEGIN; SELECT tt.person_fixture_tables(); SELECT core.set_tenant(:'A'); SELECT tt.person_scenario(); SET LOCAL ROLE app_runtime;
+SELECT tt.merge(:'T', :'S', 'registry history', :'M1', :'M2', :'M3') AS op \gset
+RESET ROLE;
+SELECT tt.expect_sqlstate($q$DELETE FROM core.person_relationship_registry WHERE ref_table = 'zz_activity'$q$, '23503', 'PM-14t the owner path cannot delete a registry row that the transfer ledger refers to (foreign key)');
+ROLLBACK;
+
+-- ================================================================ PM-15 what the session actor is, and what it is not (follow-up F-5 stays open)
+BEGIN; SET LOCAL ROLE app_runtime;
+SELECT core.set_actor('00000000-0000-7000-8000-00000000dead');
+SELECT tt.assert(core.current_actor_id() = '00000000-0000-7000-8000-00000000dead', 'PM-15a core.set_actor accepts any non-null uuid, including one that belongs to no user: it records a claim, it does not authenticate');
+SELECT core.set_tenant(:'A');
+SELECT tt.expect_sqlstate($q$SELECT core.person_merge_propose('00000000-0000-7000-8000-0000000c1001', '00000000-0000-7000-8000-0000000c1002', 'ghost actor', 'key-pm-15b-00001')$q$, '42501', 'PM-15b a claimed actor that holds no person.merge is refused by the permission check, not by authentication');
+ROLLBACK;
+BEGIN; SELECT tt.person_fixture_tables(); SELECT core.set_tenant(:'A'); SELECT tt.person_scenario(); SET LOCAL ROLE app_runtime;
+SELECT pg_backend_pid() AS pid0 \gset
+SELECT tt.merge(:'T', :'S', 'one session, three claimed identities', :'M1', :'M2', :'M3') AS op \gset
+SELECT tt.assert(:pid0 = pg_backend_pid() AND (SELECT count(DISTINCT x) FROM (SELECT proposed_by x FROM core.person_merge_operations WHERE id = :'op' UNION ALL SELECT approved_by FROM core.person_merge_operations WHERE id = :'op' UNION ALL SELECT executed_by FROM core.person_merge_operations WHERE id = :'op') s) = 3, 'PM-15c KNOWN LIMIT (F-5): one database session acted as three distinct holders in turn. The three-person checks bind the identities recorded in the rows, not the caller''s login; only the application can bind the actor to an authenticated session');
+ROLLBACK;
+BEGIN; SET LOCAL ROLE app_runtime; SELECT core.set_actor(:'M1'); COMMIT;
+BEGIN; SET LOCAL ROLE app_runtime;
+SELECT tt.assert(core.current_actor_id() IS NULL, 'PM-15d the actor is transaction-local: the next transaction on the same connection starts with no actor (nothing leaks across pooled connections)');
+ROLLBACK;
+
+-- ================================================================ PM-16 the constraints Prisma cannot represent are enforced by PostgreSQL (SQL is authoritative, ADR-29)
+BEGIN; SELECT tt.person_fixture_tables(); SELECT core.set_tenant(:'A'); SELECT tt.person_scenario(); SET LOCAL ROLE app_runtime;
+SELECT tt.merge(:'T', :'S', 'sql only constraints', :'M1', :'M2', :'M3') AS op \gset
+SELECT id AS mid FROM core.person_merges WHERE merged_id = :'S' \gset
+RESET ROLE;
+SELECT core.set_tenant(:'B');
+INSERT INTO core.persons (id, tenant_id, display_name) VALUES (:'QB1', :'B', 'B person');
+
+SELECT core.set_tenant(:'A');
+ALTER TABLE core.person_merge_operations DISABLE TRIGGER USER;
+ALTER TABLE core.person_unmerge_operations DISABLE TRIGGER USER;
+ALTER TABLE core.persons DISABLE TRIGGER USER;
+SELECT tt.expect_message(format($q$INSERT INTO core.person_merge_operations (tenant_id, source_person_id, target_person_id, reason, idempotency_key, status, proposed_by, approved_by, approval_fingerprint) VALUES (%L, %L, %L, 'x reason', 'key-pm-16a-00001', 'APPROVED', %L, %L, 'f')$q$, :'A', :'O', :'U', :'M1', :'UB1'), '23503', '%person_merge_operations_tenant_id_approved_by_fkey%', 'PM-16a FK person_merge_operations.approved_by refuses a user of another tenant (composite FK with tenant_id)');
+SELECT tt.expect_message(format($q$INSERT INTO core.person_merge_operations (tenant_id, source_person_id, target_person_id, reason, idempotency_key, status, proposed_by, approved_by, approval_fingerprint, executed_by, merge_id) VALUES (%L, %L, %L, 'x reason', 'key-pm-16b-00001', 'EXECUTED', %L, %L, 'f', %L, %L)$q$, :'A', :'O', :'U', :'M1', :'M2', :'UB1', :'mid'), '23503', '%person_merge_operations_tenant_id_executed_by_fkey%', 'PM-16b FK person_merge_operations.executed_by refuses a user of another tenant');
+SELECT tt.expect_message(format($q$INSERT INTO core.person_merge_operations (tenant_id, source_person_id, target_person_id, reason, idempotency_key, status, proposed_by, approved_by, approval_fingerprint, executed_by, merge_id) VALUES (%L, %L, %L, 'x reason', 'key-pm-16c-00001', 'EXECUTED', %L, %L, 'f', %L, gen_random_uuid())$q$, :'A', :'O', :'U', :'M1', :'M2', :'M3'), '23503', '%person_merge_operations_tenant_id_merge_id_fkey%', 'PM-16c FK person_merge_operations.merge_id refuses a merge record that does not exist');
+SELECT tt.expect_message(format($q$INSERT INTO core.person_merge_operations (tenant_id, source_person_id, target_person_id, reason, idempotency_key, status, proposed_by, approved_by, approval_fingerprint, executed_by, merge_id, reversed_by, reversed_at, reversal_reason) VALUES (%L, %L, %L, 'x reason', 'key-pm-16d-00001', 'REVERSED', %L, %L, 'f', %L, %L, %L, now(), 'reason here')$q$, :'A', :'O', :'U', :'M1', :'M2', :'M3', :'mid', :'UB1'), '23503', '%person_merge_operations_tenant_id_reversed_by_fkey%', 'PM-16d FK person_merge_operations.reversed_by refuses a user of another tenant');
+SELECT tt.expect_message(format($q$INSERT INTO core.person_merge_operations (tenant_id, source_person_id, target_person_id, reason, idempotency_key, status, proposed_by, approved_by, approval_fingerprint, executed_by, merge_id) VALUES (%L, %L, %L, 'x reason', 'key-pm-16e-00001', 'EXECUTED', %L, %L, 'f', %L, %L)$q$, :'A', :'S', :'U', :'M1', :'M2', :'M3', :'mid'), '23505', '%person_merge_ops_live_source_uq%', 'PM-16e the partial unique index allows one EXECUTED merge per source person');
+SELECT tt.expect_message(format($q$INSERT INTO core.person_unmerge_operations (tenant_id, merge_operation_id, source_person_id, target_person_id, reason, idempotency_key, status, proposed_by, approved_by, approval_fingerprint) VALUES (%L, %L, %L, %L, 'x reason', 'key-pm-16f-00001', 'APPROVED', %L, %L, 'f')$q$, :'A', :'op', :'S', :'T', :'M4', :'UB1'), '23503', '%person_unmerge_operations_tenant_id_approved_by_fkey%', 'PM-16f FK person_unmerge_operations.approved_by refuses a user of another tenant');
+SELECT tt.expect_message(format($q$INSERT INTO core.person_unmerge_operations (tenant_id, merge_operation_id, source_person_id, target_person_id, reason, idempotency_key, status, proposed_by, approved_by, approval_fingerprint, executed_by) VALUES (%L, %L, %L, %L, 'x reason', 'key-pm-16g-00001', 'EXECUTED', %L, %L, 'f', %L)$q$, :'A', :'op', :'S', :'T', :'M4', :'M1', :'UB1'), '23503', '%person_unmerge_operations_tenant_id_executed_by_fkey%', 'PM-16g FK person_unmerge_operations.executed_by refuses a user of another tenant');
+SELECT tt.expect_message(format($q$INSERT INTO core.person_unmerge_operations (tenant_id, merge_operation_id, source_person_id, target_person_id, reason, idempotency_key, status, proposed_by, approved_by, approval_fingerprint, rejected_by, rejected_at, rejection_reason) VALUES (%L, %L, %L, %L, 'x reason', 'key-pm-16h-00001', 'REJECTED', %L, %L, 'f', %L, now(), 'blocked here')$q$, :'A', :'op', :'S', :'T', :'M4', :'M1', :'UB1'), '23503', '%person_unmerge_operations_tenant_id_rejected_by_fkey%', 'PM-16h FK person_unmerge_operations.rejected_by refuses a user of another tenant');
+SELECT tt.expect_message(format($q$INSERT INTO core.person_unmerge_operations (tenant_id, merge_operation_id, source_person_id, target_person_id, reason, idempotency_key, proposed_by) VALUES (%L, gen_random_uuid(), %L, %L, 'x reason', 'key-pm-16i-00001', %L)$q$, :'A', :'S', :'T', :'M4'), '23503', '%person_unmerge_operations_tenant_id_merge_operation_id_fkey%', 'PM-16i FK person_unmerge_operations.merge_operation_id refuses a merge operation that does not exist');
+SELECT tt.expect_message(format($q$INSERT INTO core.persons (tenant_id, display_name, status, merged_into) VALUES (%L, 'orphan survivor', 'MERGED', %L)$q$, :'A', :'QB1'), '23503', '%persons_tenant_id_merged_into_fkey%', 'PM-16j FK persons.merged_into refuses a survivor of another tenant');
+SELECT tt.expect_message(format($q$INSERT INTO core.persons (tenant_id, display_name, phone_e164) VALUES (%L, 'phone twin', '+249944444444')$q$, :'A'), '23505', '%persons_tenant_phone_active_uq%', 'PM-16k the partial unique index allows one ACTIVE person per phone and tenant');
+ROLLBACK;
+
+-- ================================================================ PM-17 the unmerge table: tenant isolation, privileges, RLS, owner-path immutability
+BEGIN; SELECT tt.person_fixture_tables(); SELECT core.set_tenant(:'A'); SELECT tt.person_scenario(); SET LOCAL ROLE app_runtime;
+SELECT tt.merge(:'T', :'S', 'tenant isolation of unmerge', :'M1', :'M2', :'M3') AS op \gset
+SELECT tt.unmerge_prepare(:'op', 'tenant isolation of unmerge', :'M4', :'M1') AS u1 \gset
+SELECT tt.assert((SELECT count(*) FROM core.person_unmerge_operations WHERE id = :'u1') = 1, 'PM-17a tenant A sees its own unmerge operation');
+SELECT core.set_tenant(:'B');
+SELECT tt.assert((SELECT count(*) FROM core.person_unmerge_operations) = 0, 'PM-17b tenant B sees no unmerge operation of tenant A');
+SELECT tt.expect_sqlstate(format($q$INSERT INTO core.person_unmerge_operations (tenant_id, merge_operation_id, source_person_id, target_person_id, reason, idempotency_key, proposed_by) VALUES (%L, %L, %L, %L, 'smuggled', 'key-pm-17c-00001', %L)$q$, :'A', :'op', :'S', :'T', :'M1'), '42501', 'PM-17c tenant B context cannot write an unmerge row of tenant A (row-level security)');
+RESET ROLE;
+SELECT tt.assert(NOT has_table_privilege('public', 'core.person_unmerge_operations', 'SELECT') AND NOT has_table_privilege('platform_admin', 'core.person_unmerge_operations', 'SELECT') AND NOT has_table_privilege('app_relay', 'core.person_unmerge_operations', 'SELECT') AND NOT has_table_privilege('app_reporting', 'core.person_unmerge_operations', 'SELECT') AND has_table_privilege('app_runtime', 'core.person_unmerge_operations', 'SELECT') AND has_table_privilege('app_runtime', 'core.person_unmerge_operations', 'INSERT') AND NOT has_table_privilege('app_runtime', 'core.person_unmerge_operations', 'DELETE') AND NOT has_table_privilege('app_runtime', 'core.person_unmerge_operations', 'TRUNCATE') AND NOT has_table_privilege('app_runtime', 'core.person_unmerge_operations', 'REFERENCES') AND NOT has_table_privilege('app_runtime', 'core.person_unmerge_operations', 'TRIGGER'), 'PM-17d the runtime may only read and insert unmerge operations; no other role can read them; nobody but the owner can delete or truncate');
+SELECT tt.assert(NOT has_column_privilege('app_runtime', 'core.person_unmerge_operations', 'merge_operation_id', 'UPDATE') AND NOT has_column_privilege('app_runtime', 'core.person_unmerge_operations', 'source_person_id', 'UPDATE') AND NOT has_column_privilege('app_runtime', 'core.person_unmerge_operations', 'target_person_id', 'UPDATE') AND NOT has_column_privilege('app_runtime', 'core.person_unmerge_operations', 'reason', 'UPDATE') AND NOT has_column_privilege('app_runtime', 'core.person_unmerge_operations', 'proposed_by', 'UPDATE') AND NOT has_column_privilege('app_runtime', 'core.person_unmerge_operations', 'idempotency_key', 'UPDATE') AND NOT has_column_privilege('app_runtime', 'core.person_unmerge_operations', 'tenant_id', 'UPDATE'), 'PM-17d2 the runtime cannot update the details an unmerge was proposed and approved for');
+SELECT tt.assert((SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid = 'core.person_unmerge_operations'::regclass) AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'core' AND tablename = 'person_unmerge_operations') = 1, 'PM-17e row-level security is enabled and FORCED on the unmerge table with exactly one policy');
+-- the owner path: with the details guard switched off, the tenant of an unmerge operation still cannot move
+ALTER TABLE core.person_unmerge_operations DISABLE TRIGGER person_unmerge_operations_guard;
+SELECT tt.expect_message(format($q$UPDATE core.person_unmerge_operations SET tenant_id = %L WHERE id = %L$q$, :'B', :'u1'), '23000', '%tenant_id is immutable%', 'PM-17f the tenant of an unmerge operation cannot be changed even when the guard trigger is off (tenant_immutable)');
+ROLLBACK;
