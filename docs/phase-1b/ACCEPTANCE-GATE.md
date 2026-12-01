@@ -178,6 +178,16 @@ Run 46526276738 (6374361): PG-05 checks. Run 46528002733 (e0a1024): retry policy
 Satisfied earlier: the GitHub repository that runs CI (`amer7422-code/arimasgym-platform`, workflow `db-ci`).
 **Dose 1C-1 (D01 identity) status:** built and green in CI (run 46534592585, commit 21d060a): migration `0006_core_identity.sql` (users, user_credentials, mobile_devices, sessions, refresh_tokens, mfa_factors, `core.rotate_refresh_token`), 47_identity.sql (SQL suite 123 -> 203 assertions, all three modes), PG-05 inventory 97 -> 160 lines pinned, 159 of 160 mapped to named tests (the one uncovered is the old `outbox_pending_idx`). **Not** done in 1C-1: platform-admin principals, MFA recovery codes, the OTP code store and `OtpSender` code, the application layer (hashing, tokens, TOTP) -- the tables and the rotation function exist; the token/hash code that uses them does not. Not accepted by the owner yet: acceptance is the 1C-9 review pack.
 
+**Dose 1C-2 (D03 authorization) status:** built and green in CI (run 46550505177, commit 16bb148). Migration `0007_core_authorization.sql` (permissions catalogue, tenant permission ceiling, roles, role permissions, role assignments with TENANT or BRANCHES scope, approval policy, `core.has_permission`, `core.seed_system_roles`); `48_authorization.sql` (SQL suite 203 -> 347 assertions, passed in all three modes; 144 named tests AZ-* and CK-*); `prisma validate` and `generate` pass; PG-05: inventory 160 -> 239 lines pinned, 238 of 239 mapped to named tests (the one uncovered is the earlier `outbox_pending_idx`), the allowed Prisma diff gained exactly two pinned entries (`role_assignments.decided_by` and `revoked_by`, optional composite FKs). Submitted as evidence; **not accepted**; applies provisionally while this gate is open, like 1C-1. Custom roles follow the owner decision of 2026-12-01 (tenant-confined, inside the tenant ceiling, checked per request).
+Limits and open points of 1C-2 (none promotes a gate item):
+- Department scope is **not built**: no department exists until D18 (1C-5). Only TENANT and BRANCHES scope exist.
+- No first-owner bootstrap for a new tenant yet; the tests insert the first owners with triggers disabled.
+- A tenant with one owner cannot assign a sensitive role (assigner, approver and assignee must be three different people). Relaxing that is an owner decision.
+- No rule stops a holder of `role.assign` from assigning a role stronger than their own (no no-escalation rule).
+- The database cannot authenticate the actor: it checks what the named assigner/approver holds, not that the caller is that person. Writing role-change audit rows is the application's duty.
+- The permission catalogue (11 codes) and the six system-role permission sets are my proposal; the ceiling rows are inserted by `platform_admin` until the plan/entitlement model (1C-3).
+- Last-owner protection uses an advisory lock and is valid under READ COMMITTED only. Column-level grants (`UPDATE (cols)`) are not part of the PG-05 inventory, so they are tested by behaviour only. The mapping of inventory objects to tests is mine.
+
 ## Open follow-ups (recorded 2026-12-01, owner instruction: track them, do not block the sequence)
 | ID | Follow-up | Belongs to | State |
 |---|---|---|---|

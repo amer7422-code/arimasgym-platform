@@ -8,7 +8,7 @@
 | Dose | Content | Exit evidence |
 |---|---|---|
 | 1C-1 | D01 users, credentials, sessions, refresh tokens, MFA, mobile devices | token rotation and reuse tests |
-| 1C-2 | D03 roles, permissions, assignments, scope, approval policy | deny-by-default tests |
+| 1C-2 | D03 roles, permissions, assignments, scope, approval policy | deny-by-default tests — **built, CI green (run 46550505177, commit 16bb148); department scope waits for D18; not yet accepted** |
 | 1C-3 | D02 tenant subscription, plan, entitlement, platform invoice (separate from tenant finance) | separation tests (no cross reads) |
 | 1C-4 | Person model (M-10) and consent tables | merge and uniqueness tests |
 | 1C-5 | D18 employee core | RLS and constraint tests |
