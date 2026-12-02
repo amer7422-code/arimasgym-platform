@@ -11,16 +11,20 @@ pinned in CI, and never "fixed" by editing or dropping the constraint.
 Prisma Client reads and writes the tables normally. Prisma never creates, drops or alters these objects, because this project does not use
 `prisma migrate`. `db/migrate.sh` applies the SQL files and is the only schema writer.
 
-## Gap 1: optional composite foreign keys (13 in the schema)
+## Gap 1: optional composite foreign keys (17 in the schema)
 
 A composite foreign key `(tenant_id, x)` where `x` is nullable cannot be represented as a Prisma relation next to the required
 `tenant` relation that shares the `tenant_id` column. `prisma migrate diff` therefore reports each one as a `DropForeignKey`.
-Those 13 entries are pinned in `db/ci/prisma-diff-allowed.expected`; **any other difference fails PG-05**.
+Those 17 entries are pinned in `db/ci/prisma-diff-allowed.expected`; **any other difference fails PG-05**.
 The FK stays in PostgreSQL and is enforced there (a user, merge record or survivor of another tenant is refused: tests PM-16a to PM-16j).
 
 | Table | Constraint | Definition | Why it is optional |
 |---|---|---|---|
 | `audit_log` | `audit_log_tenant_id_branch_id_fkey` | `(tenant_id, branch_id) REFERENCES core.branches(tenant_id, id)` | branch is optional on an audit row |
+| `departments` | `departments_tenant_id_branch_id_fkey` | `(tenant_id, branch_id) REFERENCES core.branches(tenant_id, id)` | empty for a department of the whole tenant (1C-5) |
+| `departments` | `departments_tenant_id_parent_id_fkey` | `(tenant_id, parent_id) REFERENCES core.departments(tenant_id, id)` | empty for a top-level department (1C-5) |
+| `employees` | `employees_tenant_id_department_id_fkey` | `(tenant_id, department_id) REFERENCES core.departments(tenant_id, id)` | an employee may have no department yet (1C-5) |
+| `employees` | `employees_tenant_id_position_id_fkey` | `(tenant_id, position_id) REFERENCES core.positions(tenant_id, id)` | an employee may have no position yet (1C-5) |
 | `outbox_messages` | `outbox_messages_tenant_id_branch_id_fkey` | `(tenant_id, branch_id) REFERENCES core.branches(tenant_id, id)` | branch is optional on an outbox message |
 | `person_merge_operations` | `person_merge_operations_tenant_id_approved_by_fkey` | `(tenant_id, approved_by) REFERENCES core.users(tenant_id, id)` | empty until the operation is approved |
 | `person_merge_operations` | `person_merge_operations_tenant_id_executed_by_fkey` | `(tenant_id, executed_by) REFERENCES core.users(tenant_id, id)` | empty until the operation is executed |
@@ -36,14 +40,18 @@ The FK stays in PostgreSQL and is enforced there (a user, merge record or surviv
 
 The four optional composite keys of `person_merge_operations` (approved_by, executed_by, merge_id, reversed_by), the three of
 `person_unmerge_operations` (approved_by, executed_by, rejected_by) and `persons.merged_into` are the ones added by Phase 1C-4.
+The four of `departments` (branch_id, parent_id) and `employees` (department_id, position_id) were added by Phase 1C-5 (migration 0018).
+In Prisma these four columns are plain optional `String?` fields with no relation; the required relations of the same tables (tenant, person, primary branch) are modelled.
 
-## Gap 2: partial unique indexes (10 in the schema)
+## Gap 2: partial unique indexes (12 in the schema)
 
 A unique index with a `WHERE` clause cannot be written in `schema.prisma`, and `prisma migrate diff` does not report it in either direction.
 They exist only in SQL. Prisma's `@@unique` on the same columns would be a *different, stricter* constraint and must not be added.
 
 | Table | Index | What it enforces |
 |---|---|---|
+| `employee_branch_assignments` | `eba_one_live_per_branch_uq` | one ACTIVE branch assignment per employee and branch (1C-5) |
+| `employees` | `employees_one_live_per_person_uq` | one live (ACTIVE or ON_LEAVE) employee record per person and tenant; a TERMINATED record does not count, so a rehire is a new record (1C-5) |
 | `mfa_factors` | `mfa_one_confirmed_idx` | one confirmed factor per kind and user (rows with another state are unrestricted) |
 | `person_merge_operations` | `person_merge_ops_live_source_uq` | one EXECUTED merge per source person |
 | `person_merge_operations` | `person_merge_ops_open_source_uq` | one open (PROPOSED or APPROVED) merge per source person |

@@ -65,6 +65,11 @@ model Tenant {
   actorAssertionEvents      ActorAssertionEvent[]
   personUnmergeOperations   PersonUnmergeOperation[]
   personMergeRelationships  PersonMergeRelationship[]
+  departments                  Department[]
+  positions                    Position[]
+  employees                    Employee[]
+  employeeBranchAssignments    EmployeeBranchAssignment[]
+  roleAssignmentDepartments    RoleAssignmentDepartment[]
 
   @@map("tenants")
   @@schema("core")
@@ -86,6 +91,8 @@ model Branch {
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   roleAssignmentBranches RoleAssignmentBranch[]
+  employees                 Employee[]
+  employeeBranchAssignments EmployeeBranchAssignment[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -423,6 +430,7 @@ model RoleAssignment {
   role     Role                   @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   proposer User                   @relation("AssignmentProposer", fields: [tenantId, assignedBy], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   branches RoleAssignmentBranch[]
+  departments RoleAssignmentDepartment[]
 
   @@unique([tenantId, id])
   @@index([tenantId, userId, status], map: "role_assignments_user_idx")
@@ -607,6 +615,7 @@ model Person {
   targetOperations PersonMergeOperation[] @relation("OperationTarget")
   sourceUnmergeOperations PersonUnmergeOperation[] @relation("UnmergeSource")
   targetUnmergeOperations PersonUnmergeOperation[] @relation("UnmergeTarget")
+  employees Employee[]
 
   @@unique([tenantId, id])
   @@map("persons")
@@ -813,5 +822,119 @@ model ActorAssertionEvent {
 
   @@index([tenantId, occurredAt(sort: Desc)], map: "actor_assertion_events_tenant_time_idx")
   @@map("actor_assertion_events")
+  @@schema("core")
+}
+
+// ---- 1C-5: Employee Core and Department scope. Migrations 0018 and 0019 are the source of truth (ADR-29).
+// Not modelled here (stated, pinned elsewhere): the optional composite foreign keys departments.branch_id and departments.parent_id and
+// employees.department_id and employees.position_id (plain optional columns below; pinned as DropForeignKey in db/ci/prisma-diff-allowed.expected),
+// the partial unique indexes employees_one_live_per_person_uq and eba_one_live_per_branch_uq and the partial lookup indexes, every CHECK constraint,
+// the guard/audit/append-only triggers, row-level security and the column-level grants. employee_no is assigned by a trigger; the 0 default exists
+// only so that an insert without a number is valid SQL: the guard refuses any other caller-supplied value and replaces 0 with the next number of the tenant.
+model Department {
+  id         String    @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  branchId   String?   @map("branch_id") @db.Uuid
+  parentId   String?   @map("parent_id") @db.Uuid
+  code       String
+  nameAr     String?   @map("name_ar")
+  nameEn     String?   @map("name_en")
+  status     String    @default("ACTIVE")
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  tenant          Tenant                     @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  roleAssignments RoleAssignmentDepartment[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, branchId], map: "departments_branch_idx")
+  @@index([tenantId, parentId], map: "departments_parent_idx")
+  @@map("departments")
+  @@schema("core")
+}
+
+model Position {
+  id         String    @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  code       String
+  nameAr     String?   @map("name_ar")
+  nameEn     String?   @map("name_en")
+  status     String    @default("ACTIVE")
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@map("positions")
+  @@schema("core")
+}
+
+model Employee {
+  id                String    @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  tenantId          String    @map("tenant_id") @db.Uuid
+  personId          String    @map("person_id") @db.Uuid
+  employeeNo        BigInt    @default(0) @map("employee_no")
+  status            String    @default("ACTIVE")
+  hireDate          DateTime  @map("hire_date") @db.Date
+  terminatedOn      DateTime? @map("terminated_on") @db.Date
+  terminationReason String?   @map("termination_reason")
+  primaryBranchId   String    @map("primary_branch_id") @db.Uuid
+  departmentId      String?   @map("department_id") @db.Uuid
+  positionId        String?   @map("position_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  tenant            Tenant                     @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  person            Person                     @relation(fields: [tenantId, personId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  primaryBranch     Branch                     @relation(fields: [tenantId, primaryBranchId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  branchAssignments EmployeeBranchAssignment[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, employeeNo])
+  @@index([tenantId, primaryBranchId], map: "employees_branch_idx")
+  @@index([tenantId, personId], map: "employees_person_idx")
+  @@map("employees")
+  @@schema("core")
+}
+
+model EmployeeBranchAssignment {
+  id         String    @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  employeeId String    @map("employee_id") @db.Uuid
+  branchId   String    @map("branch_id") @db.Uuid
+  status     String    @default("ACTIVE")
+  startedOn  DateTime  @map("started_on") @db.Date
+  endedOn    DateTime? @map("ended_on") @db.Date
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  branch   Branch   @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, branchId, status], map: "eba_branch_idx")
+  @@map("employee_branch_assignments")
+  @@schema("core")
+}
+
+// 0019: a role assignment with scope_kind DEPARTMENT lists its departments here (the counterpart of role_assignment_branches).
+model RoleAssignmentDepartment {
+  tenantId     String   @map("tenant_id") @db.Uuid
+  assignmentId String   @map("assignment_id") @db.Uuid
+  departmentId String   @map("department_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant     Tenant         @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  assignment RoleAssignment @relation(fields: [tenantId, assignmentId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  department Department     @relation(fields: [tenantId, departmentId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([tenantId, assignmentId, departmentId])
+  @@map("role_assignment_departments")
   @@schema("core")
 }

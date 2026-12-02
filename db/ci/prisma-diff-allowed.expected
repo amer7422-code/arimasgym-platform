@@ -2,6 +2,18 @@
 ALTER TABLE "audit_log" DROP CONSTRAINT "audit_log_tenant_id_branch_id_fkey";
 
 -- DropForeignKey
+ALTER TABLE "departments" DROP CONSTRAINT "departments_tenant_id_branch_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "departments" DROP CONSTRAINT "departments_tenant_id_parent_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "employees" DROP CONSTRAINT "employees_tenant_id_department_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "employees" DROP CONSTRAINT "employees_tenant_id_position_id_fkey";
+
+-- DropForeignKey
 ALTER TABLE "outbox_messages" DROP CONSTRAINT "outbox_messages_tenant_id_branch_id_fkey";
 
 -- DropForeignKey

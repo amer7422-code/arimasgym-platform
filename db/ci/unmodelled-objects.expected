@@ -15,10 +15,24 @@ check|core.branches.branches_status_check|CHECK ((status = ANY (ARRAY['ACTIVE'::
 check|core.consent_records.consent_records_decision_check|CHECK ((decision = ANY (ARRAY['GRANTED'::text, 'WITHDRAWN'::text])))
 check|core.consent_records.consent_records_evidence_check|CHECK (((evidence IS NULL) OR ((length(evidence) >= 1) AND (length(evidence) <= 500))))
 check|core.consent_records.consent_records_purpose_check|CHECK ((purpose ~ '^[a-z][a-z0-9_.]{2,60}$'::text))
+check|core.departments.departments_archived_check|CHECK (((status = 'ARCHIVED'::text) = (archived_at IS NOT NULL)))
+check|core.departments.departments_code_check|CHECK ((code ~ '^[A-Z0-9_-]{1,32}$'::text))
+check|core.departments.departments_name_check|CHECK ((((name_ar IS NOT NULL) AND (length(btrim(name_ar)) > 0)) OR ((name_en IS NOT NULL) AND (length(btrim(name_en)) > 0))))
+check|core.departments.departments_parent_check|CHECK ((parent_id IS DISTINCT FROM id))
+check|core.departments.departments_status_check|CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'ARCHIVED'::text])))
 check|core.domain_event_registry.domain_event_registry_event_type_check|CHECK ((event_type ~ '^[a-z_]+\.[a-z_]+\.[a-z_]+$'::text))
 check|core.domain_event_registry.domain_event_registry_owner_domain_check|CHECK ((owner_domain ~ '^D(0[1-9]|1[0-9]|2[0-4])$'::text))
 check|core.domain_event_registry.domain_event_registry_schema_status_check|CHECK ((schema_status = ANY (ARRAY['DRAFT'::text, 'STABLE'::text, 'DEPRECATED'::text])))
 check|core.domain_event_registry.domain_event_registry_version_check|CHECK ((version >= 1))
+check|core.employee_branch_assignments.eba_dates_check|CHECK (((ended_on IS NULL) OR (ended_on >= started_on)))
+check|core.employee_branch_assignments.eba_ended_check|CHECK (((status = 'ENDED'::text) = (ended_on IS NOT NULL)))
+check|core.employee_branch_assignments.eba_status_check|CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'ENDED'::text])))
+check|core.employees.employees_hire_date_check|CHECK (((hire_date >= '1950-01-01'::date) AND (hire_date <= '2100-01-01'::date)))
+check|core.employees.employees_no_check|CHECK ((employee_no > 0))
+check|core.employees.employees_reason_check|CHECK ((((status = 'TERMINATED'::text) = (termination_reason IS NOT NULL)) AND ((termination_reason IS NULL) OR ((length(btrim(termination_reason)) >= 3) AND (length(btrim(termination_reason)) <= 500)))))
+check|core.employees.employees_status_check|CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'ON_LEAVE'::text, 'TERMINATED'::text])))
+check|core.employees.employees_terminated_after_hire_check|CHECK (((terminated_on IS NULL) OR (terminated_on >= hire_date)))
+check|core.employees.employees_terminated_check|CHECK (((status = 'TERMINATED'::text) = (terminated_on IS NOT NULL)))
 check|core.idempotency_keys.idempotency_keys_key_check|CHECK (((length(key) >= 8) AND (length(key) <= 200)))
 check|core.idempotency_keys.idempotency_keys_scope_check|CHECK (((length(scope) >= 1) AND (length(scope) <= 120)))
 check|core.idempotency_keys.idempotency_keys_status_check|CHECK ((status = ANY (ARRAY['IN_PROGRESS'::text, 'COMPLETED'::text])))
@@ -46,7 +60,7 @@ check|core.person_merge_operations.person_merge_ops_state_check|CHECK ((((status
 check|core.person_merge_operations.person_merge_ops_status_check|CHECK ((status = ANY (ARRAY['PROPOSED'::text, 'APPROVED'::text, 'EXECUTED'::text, 'REVERSED'::text, 'INVALIDATED'::text])))
 check|core.person_merges.person_merges_distinct_check|CHECK ((survivor_id <> merged_id))
 check|core.person_merges.person_merges_reason_check|CHECK (((length(btrim(reason)) >= 3) AND (length(btrim(reason)) <= 1000)))
-check|core.person_relationship_registry.person_registry_classification_check|CHECK ((classification = ANY (ARRAY['REPOINTABLE'::text, 'IMMUTABLE_HISTORICAL'::text, 'FINANCIAL_SPECIAL'::text, 'CLINICAL_SENSITIVE'::text])))
+check|core.person_relationship_registry.person_registry_classification_check|CHECK ((classification = ANY (ARRAY['REPOINTABLE'::text, 'IMMUTABLE_HISTORICAL'::text, 'FINANCIAL_SPECIAL'::text, 'CLINICAL_SENSITIVE'::text, 'MERGE_BLOCKING'::text])))
 check|core.person_relationship_registry.person_registry_handling_check|CHECK (((length(btrim(handling)) >= 10) AND (length(btrim(handling)) <= 500)))
 check|core.person_relationship_registry.person_registry_identifier_check|CHECK (((ref_schema ~ '^[a-z][a-z0-9_]*$'::text) AND (ref_table ~ '^[a-z][a-z0-9_]*$'::text) AND (ref_column ~ '^[a-z][a-z0-9_]*$'::text) AND (pk_column ~ '^[a-z][a-z0-9_]*$'::text)))
 check|core.person_unmerge_operations.person_unmerge_ops_distinct_check|CHECK ((source_person_id <> target_person_id))
@@ -83,13 +97,17 @@ check|core.platform_invoices.platform_invoices_paid_check|CHECK (((status = 'PAI
 check|core.platform_invoices.platform_invoices_period_check|CHECK ((period_end > period_start))
 check|core.platform_invoices.platform_invoices_status_check|CHECK ((status = ANY (ARRAY['DRAFT'::text, 'ISSUED'::text, 'PAID'::text, 'VOID'::text])))
 check|core.platform_invoices.platform_invoices_total_check|CHECK ((total_minor = (subtotal_minor + tax_minor)))
+check|core.positions.positions_archived_check|CHECK (((status = 'ARCHIVED'::text) = (archived_at IS NOT NULL)))
+check|core.positions.positions_code_check|CHECK ((code ~ '^[A-Z0-9_-]{1,32}$'::text))
+check|core.positions.positions_name_check|CHECK ((((name_ar IS NOT NULL) AND (length(btrim(name_ar)) > 0)) OR ((name_en IS NOT NULL) AND (length(btrim(name_en)) > 0))))
+check|core.positions.positions_status_check|CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'ARCHIVED'::text])))
 check|core.refresh_tokens.refresh_tokens_hash_check|CHECK ((octet_length(token_hash) = 32))
 check|core.role_assignments.role_assignments_decided_at_check|CHECK (((decided_by IS NULL) = (decided_at IS NULL)))
 check|core.role_assignments.role_assignments_decided_check|CHECK (((status = 'PENDING'::text) = (decided_by IS NULL)))
 check|core.role_assignments.role_assignments_principal_check|CHECK ((principal_type = 'STAFF'::text))
 check|core.role_assignments.role_assignments_revoked_at_check|CHECK (((revoked_by IS NULL) = (revoked_at IS NULL)))
 check|core.role_assignments.role_assignments_revoked_check|CHECK (((status = 'REVOKED'::text) = (revoked_by IS NOT NULL)))
-check|core.role_assignments.role_assignments_scope_kind_check|CHECK ((scope_kind = ANY (ARRAY['TENANT'::text, 'BRANCHES'::text])))
+check|core.role_assignments.role_assignments_scope_kind_check|CHECK ((scope_kind = ANY (ARRAY['TENANT'::text, 'BRANCHES'::text, 'DEPARTMENT'::text])))
 check|core.role_assignments.role_assignments_status_check|CHECK ((status = ANY (ARRAY['PENDING'::text, 'ACTIVE'::text, 'REJECTED'::text, 'REVOKED'::text])))
 check|core.roles.roles_kind_check|CHECK ((kind = ANY (ARRAY['SYSTEM'::text, 'CUSTOM'::text])))
 check|core.roles.roles_name_check|CHECK ((((name_ar IS NOT NULL) AND (length(btrim(name_ar)) > 0)) OR ((name_en IS NOT NULL) AND (length(btrim(name_en)) > 0))))
@@ -128,6 +146,12 @@ function|core.audit_log_protect_security()|secdef=false
 function|core.consent_records_guard()|secdef=false
 function|core.current_actor_id()|secdef=true
 function|core.current_tenant_id()|secdef=false
+function|core.departments_guard()|secdef=false
+function|core.employee_branch_assignments_guard()|secdef=false
+function|core.employee_check_refs(p_tenant uuid, p_branch uuid, p_department uuid, p_position uuid)|secdef=false
+function|core.employees_after_insert()|secdef=false
+function|core.employees_after_terminate()|secdef=false
+function|core.employees_guard()|secdef=false
 function|core.entitlement_limit(p_key text)|secdef=false
 function|core.find_person_by_phone(p_phone text)|secdef=false
 function|core.forbid_mutation()|secdef=false
@@ -135,6 +159,7 @@ function|core.forbid_tenant_change()|secdef=false
 function|core.has_consent(p_person uuid, p_purpose text)|secdef=false
 function|core.has_entitlement(p_key text)|secdef=false
 function|core.has_permission(p_user uuid, p_permission text, p_branch uuid)|secdef=false
+function|core.has_permission_in_department(p_user uuid, p_permission text, p_department uuid)|secdef=false
 function|core.hmac_sha256(p_key bytea, p_msg bytea)|secdef=false
 function|core.holds_for_assignment(p_user uuid, p_permission text, p_assignment uuid)|secdef=false
 function|core.holds_role_permissions(p_user uuid, p_role uuid, p_assignment uuid)|secdef=false
@@ -143,6 +168,8 @@ function|core.next_platform_number(p_name text)|secdef=false
 function|core.next_sequence(p_series text)|secdef=false
 function|core.normalize_phone_e164(p_phone text)|secdef=false
 function|core.person_merge_approve(p_operation uuid)|secdef=false
+function|core.person_merge_block_guard()|secdef=false
+function|core.person_merge_blockers(p_tenant uuid, p_person uuid)|secdef=false
 function|core.person_merge_cancel(p_operation uuid, p_reason text)|secdef=false
 function|core.person_merge_execute(p_operation uuid)|secdef=false
 function|core.person_merge_fingerprint(p_tenant uuid, p_source uuid, p_target uuid)|secdef=false
@@ -161,12 +188,16 @@ function|core.person_unmerge_fingerprint(p_tenant uuid, p_unmerge uuid)|secdef=f
 function|core.person_unmerge_operations_guard()|secdef=false
 function|core.person_unmerge_propose(p_merge_operation uuid, p_reason text, p_key text)|secdef=false
 function|core.persons_guard()|secdef=false
+function|core.persons_reactivation_block_guard()|secdef=false
 function|core.plans_immutable()|secdef=false
 function|core.platform_invoices_delete_guard()|secdef=false
 function|core.platform_invoices_guard()|secdef=false
+function|core.positions_guard()|secdef=false
 function|core.record_actor_assertion_event(p_tenant uuid, p_outcome text, p_reason text, p_actor uuid, p_jti uuid, p_kid text)|secdef=true
 function|core.require_person_merge_actor(p_actor uuid)|secdef=false
 function|core.role_assignment_branches_guard()|secdef=false
+function|core.role_assignment_departments_guard()|secdef=false
+function|core.role_assignments_department_guard()|secdef=false
 function|core.role_assignments_guard()|secdef=false
 function|core.role_permissions_guard()|secdef=false
 function|core.roles_immutable()|secdef=false
@@ -196,10 +227,16 @@ grant|core.branches|app_runtime:INSERT,SELECT,UPDATE
 grant|core.branches|platform_admin:INSERT,SELECT,UPDATE
 grant|core.consent_records|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.consent_records|app_runtime:INSERT,SELECT
+grant|core.departments|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.departments|app_runtime:INSERT,SELECT
 grant|core.domain_event_registry|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.domain_event_registry|app_relay:SELECT
 grant|core.domain_event_registry|app_runtime:SELECT
 grant|core.domain_event_registry|platform_admin:SELECT
+grant|core.employee_branch_assignments|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.employee_branch_assignments|app_runtime:INSERT,SELECT
+grant|core.employees|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.employees|app_runtime:INSERT,SELECT
 grant|core.idempotency_keys|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.idempotency_keys|app_runtime:DELETE,INSERT,SELECT,UPDATE
 grant|core.idempotency_keys|platform_admin:SELECT
@@ -240,11 +277,16 @@ grant|core.platform_counters|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGE
 grant|core.platform_counters|platform_admin:SELECT,UPDATE
 grant|core.platform_invoices|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.platform_invoices|platform_admin:DELETE,INSERT,SELECT,UPDATE
+grant|core.positions|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.positions|app_runtime:INSERT,SELECT
 grant|core.refresh_tokens|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.refresh_tokens|app_runtime:INSERT,SELECT
 grant|core.role_assignment_branches|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.role_assignment_branches|app_runtime:INSERT,SELECT
 grant|core.role_assignment_branches|platform_admin:SELECT
+grant|core.role_assignment_departments|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.role_assignment_departments|app_runtime:INSERT,SELECT
+grant|core.role_assignment_departments|platform_admin:SELECT
 grant|core.role_assignments|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.role_assignments|app_runtime:INSERT,SELECT
 grant|core.role_assignments|platform_admin:SELECT
@@ -289,6 +331,9 @@ policy|core.audit_log.tenant_isolation|ALL roles=app_runtime
 policy|core.branches.platform_admin_all|ALL roles=platform_admin
 policy|core.branches.tenant_isolation|ALL roles=app_runtime
 policy|core.consent_records.tenant_isolation|ALL roles=app_runtime
+policy|core.departments.tenant_isolation|ALL roles=app_runtime
+policy|core.employee_branch_assignments.tenant_isolation|ALL roles=app_runtime
+policy|core.employees.tenant_isolation|ALL roles=app_runtime
 policy|core.idempotency_keys.platform_admin_all|ALL roles=platform_admin
 policy|core.idempotency_keys.tenant_isolation|ALL roles=app_runtime
 policy|core.inbox_messages.platform_admin_all|ALL roles=platform_admin
@@ -306,9 +351,12 @@ policy|core.person_unmerge_operations.tenant_isolation|ALL roles=app_runtime
 policy|core.persons.tenant_isolation|ALL roles=app_runtime
 policy|core.platform_invoices.platform_admin_all|ALL roles=platform_admin
 policy|core.platform_invoices.tenant_isolation|ALL roles=app_runtime
+policy|core.positions.tenant_isolation|ALL roles=app_runtime
 policy|core.refresh_tokens.tenant_isolation|ALL roles=app_runtime
 policy|core.role_assignment_branches.platform_admin_read|SELECT roles=platform_admin
 policy|core.role_assignment_branches.tenant_isolation|ALL roles=app_runtime
+policy|core.role_assignment_departments.platform_admin_read|SELECT roles=platform_admin
+policy|core.role_assignment_departments.tenant_isolation|ALL roles=app_runtime
 policy|core.role_assignments.platform_admin_read|SELECT roles=platform_admin
 policy|core.role_assignments.tenant_isolation|ALL roles=app_runtime
 policy|core.role_permissions.platform_admin_all|ALL roles=platform_admin
@@ -341,7 +389,10 @@ rls|core.approval_policies|enabled=true forced=true
 rls|core.audit_log|enabled=true forced=true
 rls|core.branches|enabled=true forced=true
 rls|core.consent_records|enabled=true forced=true
+rls|core.departments|enabled=true forced=true
 rls|core.domain_event_registry|enabled=false forced=false
+rls|core.employee_branch_assignments|enabled=true forced=true
+rls|core.employees|enabled=true forced=true
 rls|core.idempotency_keys|enabled=true forced=true
 rls|core.inbox_messages|enabled=true forced=true
 rls|core.mfa_factors|enabled=true forced=true
@@ -359,8 +410,10 @@ rls|core.plan_permissions|enabled=false forced=false
 rls|core.plans|enabled=false forced=false
 rls|core.platform_counters|enabled=false forced=false
 rls|core.platform_invoices|enabled=true forced=true
+rls|core.positions|enabled=true forced=true
 rls|core.refresh_tokens|enabled=true forced=true
 rls|core.role_assignment_branches|enabled=true forced=true
+rls|core.role_assignment_departments|enabled=true forced=true
 rls|core.role_assignments|enabled=true forced=true
 rls|core.role_permissions|enabled=true forced=true
 rls|core.roles|enabled=true forced=true
@@ -376,6 +429,10 @@ role|app_migrator|super=false bypassrls=false login=false
 role|app_runtime|super=false bypassrls=false login=false
 role|platform_admin|super=false bypassrls=false login=false
 sequence-or-index|core.domain_event_registry_pkey|CREATE UNIQUE INDEX domain_event_registry_pkey ON core.domain_event_registry USING btree (event_type, version)
+sequence-or-index|core.eba_one_live_per_branch_uq|CREATE UNIQUE INDEX eba_one_live_per_branch_uq ON core.employee_branch_assignments USING btree (tenant_id, employee_id, branch_id) WHERE (status = 'ACTIVE'::text)
+sequence-or-index|core.employees_department_idx|CREATE INDEX employees_department_idx ON core.employees USING btree (tenant_id, department_id) WHERE (department_id IS NOT NULL)
+sequence-or-index|core.employees_one_live_per_person_uq|CREATE UNIQUE INDEX employees_one_live_per_person_uq ON core.employees USING btree (tenant_id, person_id) WHERE (status = ANY (ARRAY['ACTIVE'::text, 'ON_LEAVE'::text]))
+sequence-or-index|core.employees_position_idx|CREATE INDEX employees_position_idx ON core.employees USING btree (tenant_id, position_id) WHERE (position_id IS NOT NULL)
 sequence-or-index|core.mfa_one_confirmed_idx|CREATE UNIQUE INDEX mfa_one_confirmed_idx ON core.mfa_factors USING btree (tenant_id, user_id) WHERE (confirmed_at IS NOT NULL)
 sequence-or-index|core.outbox_pending_idx|CREATE INDEX outbox_pending_idx ON core.outbox_messages USING btree (available_at) WHERE (published_at IS NULL)
 sequence-or-index|core.person_merge_ops_live_source_uq|CREATE UNIQUE INDEX person_merge_ops_live_source_uq ON core.person_merge_operations USING btree (tenant_id, source_person_id) WHERE (status = 'EXECUTED'::text)
@@ -401,26 +458,47 @@ trigger|core.branches.branches_touch|CREATE TRIGGER branches_touch BEFORE UPDATE
 trigger|core.branches.branches_validate|CREATE TRIGGER branches_validate BEFORE INSERT OR UPDATE OF timezone ON core.branches FOR EACH ROW EXECUTE FUNCTION core.validate_branch()
 trigger|core.consent_records.consent_records_guard|CREATE TRIGGER consent_records_guard BEFORE INSERT ON core.consent_records FOR EACH ROW EXECUTE FUNCTION core.consent_records_guard()
 trigger|core.consent_records.consent_records_immutable|CREATE TRIGGER consent_records_immutable BEFORE DELETE OR UPDATE ON core.consent_records FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
+trigger|core.departments.departments_audit|CREATE TRIGGER departments_audit AFTER INSERT OR UPDATE ON core.departments FOR EACH ROW EXECUTE FUNCTION core.person_operation_audit('department', 'created')
+trigger|core.departments.departments_guard|CREATE TRIGGER departments_guard BEFORE INSERT OR UPDATE ON core.departments FOR EACH ROW EXECUTE FUNCTION core.departments_guard()
+trigger|core.departments.departments_no_delete|CREATE TRIGGER departments_no_delete BEFORE DELETE ON core.departments FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
+trigger|core.departments.departments_tenant_immutable|CREATE TRIGGER departments_tenant_immutable BEFORE UPDATE ON core.departments FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.departments.departments_touch|CREATE TRIGGER departments_touch BEFORE UPDATE ON core.departments FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
+trigger|core.employee_branch_assignments.employee_branch_assignments_audit|CREATE TRIGGER employee_branch_assignments_audit AFTER INSERT OR UPDATE ON core.employee_branch_assignments FOR EACH ROW EXECUTE FUNCTION core.person_operation_audit('employee_branch_assignment', 'created')
+trigger|core.employee_branch_assignments.employee_branch_assignments_guard|CREATE TRIGGER employee_branch_assignments_guard BEFORE INSERT OR UPDATE ON core.employee_branch_assignments FOR EACH ROW EXECUTE FUNCTION core.employee_branch_assignments_guard()
+trigger|core.employee_branch_assignments.employee_branch_assignments_no_delete|CREATE TRIGGER employee_branch_assignments_no_delete BEFORE DELETE ON core.employee_branch_assignments FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
+trigger|core.employee_branch_assignments.employee_branch_assignments_tenant_immutable|CREATE TRIGGER employee_branch_assignments_tenant_immutable BEFORE UPDATE ON core.employee_branch_assignments FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.employee_branch_assignments.employee_branch_assignments_touch|CREATE TRIGGER employee_branch_assignments_touch BEFORE UPDATE ON core.employee_branch_assignments FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
+trigger|core.employees.employees_after_insert|CREATE TRIGGER employees_after_insert AFTER INSERT ON core.employees FOR EACH ROW EXECUTE FUNCTION core.employees_after_insert()
+trigger|core.employees.employees_after_terminate|CREATE TRIGGER employees_after_terminate AFTER UPDATE OF status ON core.employees FOR EACH ROW WHEN (((new.status = 'TERMINATED'::text) AND (old.status <> 'TERMINATED'::text))) EXECUTE FUNCTION core.employees_after_terminate()
+trigger|core.employees.employees_audit|CREATE TRIGGER employees_audit AFTER INSERT OR UPDATE ON core.employees FOR EACH ROW EXECUTE FUNCTION core.person_operation_audit('employee', 'created')
+trigger|core.employees.employees_guard|CREATE TRIGGER employees_guard BEFORE INSERT OR UPDATE ON core.employees FOR EACH ROW EXECUTE FUNCTION core.employees_guard()
+trigger|core.employees.employees_no_delete|CREATE TRIGGER employees_no_delete BEFORE DELETE ON core.employees FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
+trigger|core.employees.employees_tenant_immutable|CREATE TRIGGER employees_tenant_immutable BEFORE UPDATE ON core.employees FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.employees.employees_touch|CREATE TRIGGER employees_touch BEFORE UPDATE ON core.employees FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.mfa_factors.mfa_factors_tenant_immutable|CREATE TRIGGER mfa_factors_tenant_immutable BEFORE UPDATE ON core.mfa_factors FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.mfa_factors.mfa_factors_touch|CREATE TRIGGER mfa_factors_touch BEFORE UPDATE ON core.mfa_factors FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.mobile_devices.mobile_devices_tenant_immutable|CREATE TRIGGER mobile_devices_tenant_immutable BEFORE UPDATE ON core.mobile_devices FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.mobile_devices.mobile_devices_touch|CREATE TRIGGER mobile_devices_touch BEFORE UPDATE ON core.mobile_devices FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.outbox_messages.outbox_tenant_immutable|CREATE TRIGGER outbox_tenant_immutable BEFORE UPDATE ON core.outbox_messages FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.person_merge_operations.person_merge_operations_audit|CREATE TRIGGER person_merge_operations_audit AFTER INSERT OR UPDATE ON core.person_merge_operations FOR EACH ROW EXECUTE FUNCTION core.person_operation_audit('person_merge_operation')
+trigger|core.person_merge_operations.person_merge_operations_block_guard|CREATE TRIGGER person_merge_operations_block_guard BEFORE INSERT OR UPDATE OF status ON core.person_merge_operations FOR EACH ROW WHEN ((new.status = ANY (ARRAY['PROPOSED'::text, 'APPROVED'::text, 'EXECUTED'::text]))) EXECUTE FUNCTION core.person_merge_block_guard()
 trigger|core.person_merge_operations.person_merge_operations_guard|CREATE TRIGGER person_merge_operations_guard BEFORE INSERT OR UPDATE ON core.person_merge_operations FOR EACH ROW EXECUTE FUNCTION core.person_merge_operations_guard()
 trigger|core.person_merge_operations.person_merge_operations_no_delete|CREATE TRIGGER person_merge_operations_no_delete BEFORE DELETE ON core.person_merge_operations FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
 trigger|core.person_merge_operations.person_merge_operations_tenant_immutable|CREATE TRIGGER person_merge_operations_tenant_immutable BEFORE UPDATE ON core.person_merge_operations FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.person_merge_operations.person_merge_reversal_consistency|CREATE CONSTRAINT TRIGGER person_merge_reversal_consistency AFTER UPDATE ON core.person_merge_operations DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((new.status = 'REVERSED'::text) AND (old.status IS DISTINCT FROM 'REVERSED'::text))) EXECUTE FUNCTION core.person_merge_reversal_consistency()
 trigger|core.person_merge_relationships.person_merge_relationships_guard|CREATE TRIGGER person_merge_relationships_guard BEFORE INSERT OR DELETE OR UPDATE ON core.person_merge_relationships FOR EACH ROW EXECUTE FUNCTION core.person_merge_relationships_guard()
+trigger|core.person_merges.person_merges_block_guard|CREATE TRIGGER person_merges_block_guard BEFORE INSERT ON core.person_merges FOR EACH ROW EXECUTE FUNCTION core.person_merge_block_guard()
 trigger|core.person_merges.person_merges_consistency|CREATE CONSTRAINT TRIGGER person_merges_consistency AFTER INSERT ON core.person_merges DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION core.person_merges_consistency()
 trigger|core.person_merges.person_merges_guard|CREATE TRIGGER person_merges_guard BEFORE INSERT ON core.person_merges FOR EACH ROW EXECUTE FUNCTION core.person_merges_guard()
 trigger|core.person_merges.person_merges_immutable|CREATE TRIGGER person_merges_immutable BEFORE DELETE OR UPDATE ON core.person_merges FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
 trigger|core.person_relationship_registry.person_registry_guard|CREATE TRIGGER person_registry_guard BEFORE INSERT ON core.person_relationship_registry FOR EACH ROW EXECUTE FUNCTION core.person_registry_guard()
 trigger|core.person_unmerge_operations.person_unmerge_operations_audit|CREATE TRIGGER person_unmerge_operations_audit AFTER INSERT OR UPDATE ON core.person_unmerge_operations FOR EACH ROW EXECUTE FUNCTION core.person_operation_audit('person_unmerge_operation')
+trigger|core.person_unmerge_operations.person_unmerge_operations_block_guard|CREATE TRIGGER person_unmerge_operations_block_guard BEFORE INSERT OR UPDATE OF status ON core.person_unmerge_operations FOR EACH ROW WHEN ((new.status = ANY (ARRAY['PROPOSED'::text, 'APPROVED'::text, 'EXECUTED'::text]))) EXECUTE FUNCTION core.person_merge_block_guard()
 trigger|core.person_unmerge_operations.person_unmerge_operations_guard|CREATE TRIGGER person_unmerge_operations_guard BEFORE INSERT OR UPDATE ON core.person_unmerge_operations FOR EACH ROW EXECUTE FUNCTION core.person_unmerge_operations_guard()
 trigger|core.person_unmerge_operations.person_unmerge_operations_no_delete|CREATE TRIGGER person_unmerge_operations_no_delete BEFORE DELETE ON core.person_unmerge_operations FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
 trigger|core.person_unmerge_operations.person_unmerge_operations_tenant_immutable|CREATE TRIGGER person_unmerge_operations_tenant_immutable BEFORE UPDATE ON core.person_unmerge_operations FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.persons.persons_guard|CREATE TRIGGER persons_guard BEFORE INSERT OR UPDATE ON core.persons FOR EACH ROW EXECUTE FUNCTION core.persons_guard()
+trigger|core.persons.persons_reactivation_block_guard|CREATE TRIGGER persons_reactivation_block_guard BEFORE UPDATE OF status ON core.persons FOR EACH ROW WHEN (((old.status = 'MERGED'::text) AND (new.status = 'ACTIVE'::text))) EXECUTE FUNCTION core.persons_reactivation_block_guard()
 trigger|core.persons.persons_tenant_immutable|CREATE TRIGGER persons_tenant_immutable BEFORE UPDATE ON core.persons FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.persons.persons_touch|CREATE TRIGGER persons_touch BEFORE UPDATE ON core.persons FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.plans.plans_immutable_fields|CREATE TRIGGER plans_immutable_fields BEFORE UPDATE ON core.plans FOR EACH ROW EXECUTE FUNCTION core.plans_immutable()
@@ -429,9 +507,17 @@ trigger|core.platform_invoices.platform_invoices_delete_guard|CREATE TRIGGER pla
 trigger|core.platform_invoices.platform_invoices_guard|CREATE TRIGGER platform_invoices_guard BEFORE INSERT OR UPDATE ON core.platform_invoices FOR EACH ROW EXECUTE FUNCTION core.platform_invoices_guard()
 trigger|core.platform_invoices.platform_invoices_tenant_immutable|CREATE TRIGGER platform_invoices_tenant_immutable BEFORE UPDATE ON core.platform_invoices FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.platform_invoices.platform_invoices_touch|CREATE TRIGGER platform_invoices_touch BEFORE UPDATE ON core.platform_invoices FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
+trigger|core.positions.positions_audit|CREATE TRIGGER positions_audit AFTER INSERT OR UPDATE ON core.positions FOR EACH ROW EXECUTE FUNCTION core.person_operation_audit('position', 'created')
+trigger|core.positions.positions_guard|CREATE TRIGGER positions_guard BEFORE INSERT OR UPDATE ON core.positions FOR EACH ROW EXECUTE FUNCTION core.positions_guard()
+trigger|core.positions.positions_no_delete|CREATE TRIGGER positions_no_delete BEFORE DELETE ON core.positions FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
+trigger|core.positions.positions_tenant_immutable|CREATE TRIGGER positions_tenant_immutable BEFORE UPDATE ON core.positions FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.positions.positions_touch|CREATE TRIGGER positions_touch BEFORE UPDATE ON core.positions FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.refresh_tokens.refresh_tokens_tenant_immutable|CREATE TRIGGER refresh_tokens_tenant_immutable BEFORE UPDATE ON core.refresh_tokens FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.role_assignment_branches.role_assignment_branches_guard|CREATE TRIGGER role_assignment_branches_guard BEFORE INSERT ON core.role_assignment_branches FOR EACH ROW EXECUTE FUNCTION core.role_assignment_branches_guard()
 trigger|core.role_assignment_branches.role_assignment_branches_tenant_immutable|CREATE TRIGGER role_assignment_branches_tenant_immutable BEFORE UPDATE ON core.role_assignment_branches FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.role_assignment_departments.role_assignment_departments_guard|CREATE TRIGGER role_assignment_departments_guard BEFORE INSERT ON core.role_assignment_departments FOR EACH ROW EXECUTE FUNCTION core.role_assignment_departments_guard()
+trigger|core.role_assignment_departments.role_assignment_departments_tenant_immutable|CREATE TRIGGER role_assignment_departments_tenant_immutable BEFORE UPDATE ON core.role_assignment_departments FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.role_assignments.role_assignments_department_guard|CREATE TRIGGER role_assignments_department_guard BEFORE INSERT OR UPDATE ON core.role_assignments FOR EACH ROW EXECUTE FUNCTION core.role_assignments_department_guard()
 trigger|core.role_assignments.role_assignments_guard|CREATE TRIGGER role_assignments_guard BEFORE INSERT OR UPDATE ON core.role_assignments FOR EACH ROW EXECUTE FUNCTION core.role_assignments_guard()
 trigger|core.role_assignments.role_assignments_tenant_immutable|CREATE TRIGGER role_assignments_tenant_immutable BEFORE UPDATE ON core.role_assignments FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.role_assignments.role_assignments_touch|CREATE TRIGGER role_assignments_touch BEFORE UPDATE ON core.role_assignments FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()

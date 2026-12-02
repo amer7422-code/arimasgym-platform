@@ -455,7 +455,8 @@ ROLLBACK;
 SELECT tt.assert((SELECT c.relowner = 'app_migrator'::regrole FROM pg_class c WHERE c.oid = 'core.person_unmerge_operations'::regclass) AND (SELECT bool_and(NOT p.prosecdef AND p.proowner = 'app_migrator'::regrole) FROM pg_proc p WHERE p.oid IN ('core.person_unmerge_propose(uuid,text,text)'::regprocedure, 'core.person_unmerge_approve(uuid)'::regprocedure, 'core.person_unmerge_cancel(uuid,text)'::regprocedure, 'core.person_unmerge_execute(uuid)'::regprocedure, 'core.person_unmerge_fingerprint(uuid,uuid)'::regprocedure)), 'PM-09r the unmerge table and functions are owned by the migration owner and none is SECURITY DEFINER');
 
 -- ================================================================ PM-10 the relationship registry and its schema guard
-SELECT tt.assert((SELECT count(*) FROM core.person_relationship_registry WHERE classification = 'REPOINTABLE') = 0 AND (SELECT count(*) FROM core.person_relationship_registry) = 8, 'PM-10a today every relationship to a person is IMMUTABLE_HISTORICAL (eight rows, none repointable): no domain table exists yet');
+-- CHANGED in 1C-5 (owner D-4): the registry now has nine rows: eight IMMUTABLE_HISTORICAL and one MERGE_BLOCKING (core.employees.person_id); none repointable
+SELECT tt.assert((SELECT count(*) FROM core.person_relationship_registry WHERE classification = 'REPOINTABLE') = 0 AND (SELECT count(*) FROM core.person_relationship_registry WHERE classification = 'IMMUTABLE_HISTORICAL') = 8 AND (SELECT count(*) FROM core.person_relationship_registry WHERE classification = 'MERGE_BLOCKING') = 1 AND (SELECT count(*) FROM core.person_relationship_registry) = 9, 'PM-10a every relationship to a person is IMMUTABLE_HISTORICAL (eight rows) except core.employees.person_id which is MERGE_BLOCKING (D-4); none repointable');
 SELECT tt.assert((SELECT count(*) FROM core.unregistered_person_references()) = 0, 'PM-10b SCHEMA GUARD: every foreign key to core.persons has a registry classification (an unclassified new FK would fail here)');
 SELECT tt.assert((SELECT count(*) FROM core.stale_person_registry_entries()) = 0, 'PM-10c SCHEMA GUARD: no registry row points at a foreign key that no longer exists');
 BEGIN; SELECT tt.person_fixture_tables();
@@ -477,7 +478,8 @@ ROLLBACK;
 BEGIN; SET LOCAL ROLE app_runtime;
 SELECT tt.expect_sqlstate($q$INSERT INTO core.person_relationship_registry (ref_schema, ref_table, ref_column, classification, handling) VALUES ('core', 'persons', 'x', 'IMMUTABLE_HISTORICAL', 'a valid handling text')$q$, '42501', 'PM-10m the runtime cannot write the registry');
 SELECT tt.expect_sqlstate($q$UPDATE core.person_relationship_registry SET classification = 'REPOINTABLE'$q$, '42501', 'PM-10n the runtime cannot reclassify a relationship');
-SELECT tt.assert((SELECT count(*) FROM core.person_relationship_registry) = 8, 'PM-10o the runtime can read the registry');
+-- CHANGED in 1C-5: eight rows became nine (the MERGE_BLOCKING row for core.employees.person_id)
+SELECT tt.assert((SELECT count(*) FROM core.person_relationship_registry) = 9, 'PM-10o the runtime can read the registry');
 ROLLBACK;
 SELECT tt.assert(NOT has_table_privilege('public', 'core.person_relationship_registry', 'SELECT') AND NOT has_table_privilege('app_runtime', 'core.person_relationship_registry', 'INSERT') AND NOT has_table_privilege('app_runtime', 'core.person_relationship_registry', 'UPDATE') AND NOT has_table_privilege('app_runtime', 'core.person_relationship_registry', 'DELETE') AND has_table_privilege('app_runtime', 'core.person_relationship_registry', 'SELECT') AND has_table_privilege('platform_admin', 'core.person_relationship_registry', 'SELECT') AND NOT has_table_privilege('platform_admin', 'core.person_relationship_registry', 'INSERT'), 'PM-10p registry privileges: read-only for the runtime and the platform operator, nothing to PUBLIC');
 
