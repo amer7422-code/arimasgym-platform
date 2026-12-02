@@ -308,4 +308,12 @@ Decisions and instructions that must survive across sessions. Newest last.
 - **Done:** `docs/ops/OWNER-DECISION-PACK-1C7.md` (what 1C-7 delivered, CI run 46951553919 on 58c25cc, M-22a to M-22h as built, exact options for D-16, D-6, D-17, D-18, 17a and X/Z/W, the one-message answer list) and `docs/ops/APPLICATION-MVP-PLAN.md` (components, phases P0 to P7 with database prerequisites and exit gates, how the application phase unlocks F-4, F-5 application half and the production enablement of person merge and unmerge, per-feature needs for the five gaps, risks). `docs/phase-2/APPLICATION-SERVICES-PLAN.md` marked superseded; gap analysis points to the decisions.
 - **Flags raised in the documents:** M-22b was built in MiB while the owner wrote MB; the 1C-7 file kinds do not allow CSV or Excel, so the import tool needs a design choice or a new kind; two mandatory features (import, guest pass) wait on database doses not yet built; the public guest-pass endpoint cannot take the tenant from a session.
 - **Unchanged:** no migration, SQL, test, Prisma or code; 1C-6, 1C-8 and NestJS not started and not authorised; D-6, D-16, D-17, D-18, 17a and X/Z/W open; M-22 values not confirmed; 1C-7 awaiting your ruling; status line (1B) unchanged.
+
+## 2026-12-02 23:58 - 1C-7 accepted as built by the owner (documentation only)
+
+- **Owner (23:56):** "نعم قبول", after the decision pack and the MVP plan.
+- **Recorded:** 1C-7 **accepted as built**. Row added to `docs/phase-1b/ACCEPTANCE-GATE.md`; status line of `docs/phase-1c/PHASE-1C-7-REQUIREMENTS-PREP.md` updated.
+- **Not recorded as decided, because the message did not answer them:** M-22a to M-22h individually (including MB versus MiB), D-6, D-16, D-17, D-18, 17a, X/Z/W, and the authorisation of 1C-6, 1C-8 or NestJS. If "قبول" was meant to cover more than 1C-7, say which items.
+- **Limit of the acceptance:** it rests on the author's own CI run; no independent review of 1C-7 is evidenced.
+- **Unchanged:** no migration, SQL, test, Prisma or code; PG-06, PG-07, R-02, R-04, R-05, F-4 and the application half of F-5 open; status line (1B) unchanged.
 - **Unchanged:** no migration, SQL, test, Prisma or code; no application phase authorised; 1C-6 and 1C-8 not authorised; D-6, D-16, D-17, D-18, 17a and X/Z/W open; M-22 values not confirmed; 1C-7 awaiting review; status line (1B) unchanged.

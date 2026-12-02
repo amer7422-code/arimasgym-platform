@@ -1,5 +1,6 @@
 # Phase 1C-7 Requirements Preparation (documentation only)
 
+> **Update 2026-12-02 23:58: 1C-7 was accepted as built by the owner ("نعم قبول", 23:56). The M-22 values below were not individually confirmed and the other open decisions were not answered; see `docs/PROJECT-LOG.md`.**
 > **Status 2026-12-02 (updated 22:15):** this document was written first as documentation only; 1C-7 was then built on the owner instruction of 21:15 with the M-22 values below as PROVISIONAL (migration 0021, see docs/PROJECT-LOG.md). The text of this document is otherwise unchanged and still describes the earlier documentation-only state: Not an authorisation of 1C-7. No migration, SQL, test, Prisma model or code is written or implied. 1C-6 stays pending (D-6, D-16, D-17, D-18, 17a, X/Z/W open; 0021 not authorised). Every recommendation below is mine, not a decision, until the owner answers it in writing.
 > Source of scope: `docs/phase-1a/H-phase-1b-1f-execution-plan.md` row 1C-7 ("FileObject metadata, tenant-scoped access"; exit evidence "access tests"), the ownership matrix (`FileObject metadata`: D02 proposed, owners reference, PII, M-22) and M-22 in `docs/phase-1c/PHASE-1C-REQUIREMENTS-PREP.md`.
 
