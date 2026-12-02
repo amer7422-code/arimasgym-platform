@@ -273,3 +273,9 @@ Decisions and instructions that must survive across sessions. Newest last.
 - **Not tested:** GRANT, SECURITY DEFINER functions, PgBouncer (the tool blocks GRANT, CREATE FUNCTION and DO; the free plan has no pooler). The provider admin role has BYPASSRLS, so it must not run the application or the RLS tests.
 - **Scope of the evidence:** this one provider and PostgreSQL 18 only. It does not prove the production host, which is not yet named. D-6 stays **open** until the production host and PostgreSQL version are stated and the permission is verified there.
 - **Unchanged:** no migration, SQL file, test, Prisma or code in the repository; 0021 not authorised; D-6, D-16, D-17, D-18, 17a and X/Z/W open; classification and register not approved as final.
+
+## 2026-12-02 21:30 - Phase 1C-7 requirements preparation (documentation only)
+
+- **Owner instruction (21:13):** proceed to the next project phase; chosen option: 1C-7 as documentation only, 1C-6 stays pending.
+- **Done:** `docs/phase-1c/PHASE-1C-7-REQUIREMENTS-PREP.md` splits M-22 into eight decisions (M-22a to M-22h: provider, limits, kinds, owner links, lifecycle, signed-URL policy, quota, read permission), lists risks FR-1 to FR-7, states what the database can and cannot prove, and proposes an order. All recommendations are mine, none is a decision.
+- **Unchanged:** no migration, SQL, test, Prisma or code; 0021 and 1C-7 implementation not authorised; D-6, D-16, D-17, D-18, 17a and X/Z/W open; classification, register and this document not approved as final.
