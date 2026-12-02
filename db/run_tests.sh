@@ -28,6 +28,9 @@ bash tests/51_person_merge_concurrency.sh >>"$OUT" 2>&1 || { echo "FAILED in per
 echo "== tests/52_registry_runtime_privileges.sh" >>"$OUT"
 ADMIN_PORT="$ADMIN_PORT" bash tests/52_registry_runtime_privileges.sh >>"$OUT" 2>&1 || { echo "FAILED in registry runtime privilege test"; tail -15 "$OUT"; exit 1; }
 
+echo "== tests/55_scope_lock_concurrency.sh" >>"$OUT"
+ADMIN_PORT="$ADMIN_PORT" bash tests/55_scope_lock_concurrency.sh >>"$OUT" 2>&1 || { echo "FAILED in scope-lock concurrency test"; tail -25 "$OUT"; exit 1; }
+
 pass=$(grep -c 'PASS:' "$OUT" || true)
 fail=$(grep -c 'TEST FAILED' "$OUT" || true)
 echo "RESULT: $pass assertions passed, $fail failed  (full log: $OUT)"

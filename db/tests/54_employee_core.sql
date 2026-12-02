@@ -441,3 +441,100 @@ SELECT tt.expect_message(format($q$UPDATE core.employees SET tenant_id = %L WHER
 SELECT tt.expect_message(format($q$UPDATE core.employee_branch_assignments SET tenant_id = %L WHERE id = '00000000-0000-7000-8000-0000000e5a02'$q$, :'B'), '23000', '%tenant_id is immutable%', 'EC-11h the tenant of a branch assignment is immutable');
 SELECT tt.expect_message(format($q$UPDATE core.role_assignment_departments SET tenant_id = %L WHERE assignment_id = '00000000-0000-7000-8000-0000000e6a07'$q$, :'B'), '23000', '%tenant_id is immutable%', 'EC-11i the tenant of a department assignment row is immutable');
 ROLLBACK;
+
+-- ================================================================ EC-12 (1C-5b) scope-lock protocol, holds_role_permissions on DEPARTMENT scope, audit function properties
+--   Single-session checks of structure and authority results. That the locks really serialise two sessions is proved by 55_scope_lock_concurrency.sh (ids LK-*).
+BEGIN; SELECT tt.ec_fixture(); SELECT core.set_tenant(:'A');
+SELECT tt.assert((SELECT count(*) FROM pg_trigger t WHERE t.tgrelid = 'core.role_assignments'::regclass AND t.tgname = 'role_assignments_a_scope_lock' AND t.tgtype & 2 = 2 AND t.tgtype & 16 = 16 AND t.tgtype & 1 = 1) = 1,
+                 'EC-12a the scope-lock trigger exists on role_assignments: BEFORE, UPDATE, FOR EACH ROW');
+SELECT tt.assert((SELECT array_agg(t.tgname::text ORDER BY t.tgname) FROM pg_trigger t WHERE t.tgrelid = 'core.role_assignments'::regclass AND NOT t.tgisinternal AND t.tgtype & 16 = 16 AND t.tgname IN ('role_assignments_a_scope_lock', 'role_assignments_department_guard', 'role_assignments_guard'))
+                 = ARRAY['role_assignments_a_scope_lock', 'role_assignments_department_guard', 'role_assignments_guard'],
+                 'EC-12b PostgreSQL fires BEFORE ROW triggers in name order: the scope lock runs before the department guard and before the authority guard, so the parent row and the scope rows are locked before any authority is read');
+SELECT tt.assert((SELECT NOT p.prosecdef AND p.proowner = 'app_migrator'::regrole AND p.prorettype = 'trigger'::regtype AND p.pronargs = 0 AND NOT has_function_privilege('app_runtime', p.oid, 'EXECUTE') AND NOT has_function_privilege('public', p.oid, 'EXECUTE')
+                    FROM pg_proc p WHERE p.oid = 'core.role_assignments_scope_lock()'::regprocedure),
+                 'EC-12c the scope-lock function is SECURITY INVOKER (no new SECURITY DEFINER), owned by app_migrator, takes no arguments, and cannot be called directly by PUBLIC or the runtime');
+SELECT tt.assert((SELECT pg_get_functiondef('core.role_assignment_departments_guard()'::regprocedure) ~ 'role_assignments WHERE tenant_id = NEW.tenant_id AND id = NEW.assignment_id FOR UPDATE'
+                      AND pg_get_functiondef('core.role_assignment_branches_guard()'::regprocedure) ~ 'role_assignments WHERE tenant_id = NEW.tenant_id AND id = NEW.assignment_id FOR UPDATE'),
+                 'EC-12d both insert guards (departments, branches) lock the PARENT assignment row FOR UPDATE explicitly, not through the foreign key');
+-- the audit function, as it really is in the database (reported in the documentation, section 3 of the 1C-5b authorisation)
+SELECT tt.assert((SELECT p.prosecdef AND p.proowner = 'app_migrator'::regrole AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype AND p.proargtypes::text = ''
+                         AND p.proconfig = ARRAY['search_path=pg_catalog, pg_temp'] AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
+                         AND NOT has_function_privilege('public', p.oid, 'EXECUTE') AND NOT has_function_privilege('app_runtime', p.oid, 'EXECUTE')
+                    FROM pg_proc p WHERE p.oid = 'core.person_operation_audit()'::regprocedure),
+                 'EC-12e person_operation_audit(): signature () RETURNS trigger, plpgsql, SECURITY DEFINER, owner app_migrator, search_path = pg_catalog, pg_temp, EXECUTE for neither PUBLIC nor app_runtime');
+SELECT tt.assert((SELECT p.proacl::text FROM pg_proc p WHERE p.oid = 'core.person_operation_audit()'::regprocedure) = '{app_migrator=X/app_migrator}', 'EC-12f its ACL is exactly {app_migrator=X/app_migrator}');
+SELECT tt.assert((SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'core' AND p.prosecdef) = 6, 'EC-12g still exactly six SECURITY DEFINER functions in core: 1C-5b added none');
+ROLLBACK;
+
+-- holds_role_permissions on DEPARTMENT scope: department evaluation, no tenant or branch fallback, whole-tenant departments need a whole-tenant holder
+BEGIN; SELECT tt.ec_fixture(); SET LOCAL ROLE app_runtime; SELECT core.set_tenant(:'A');
+INSERT INTO core.role_assignments (id, tenant_id, user_id, role_id, scope_kind, assigned_by) VALUES
+  ('00000000-0000-7000-8000-0000000e6b01', :'A', :'TRN', :'r_trn', 'DEPARTMENT', :'MGR'),
+  ('00000000-0000-7000-8000-0000000e6b02', :'A', :'TRN', :'r_trn', 'DEPARTMENT', :'MGR'),
+  ('00000000-0000-7000-8000-0000000e6b03', :'A', :'TRN', :'r_trn', 'DEPARTMENT', :'MGR');
+INSERT INTO core.role_assignment_departments (tenant_id, assignment_id, department_id) VALUES
+  (:'A', '00000000-0000-7000-8000-0000000e6b01', :'DA'),
+  (:'A', '00000000-0000-7000-8000-0000000e6b02', :'DA'), (:'A', '00000000-0000-7000-8000-0000000e6b02', :'DB'),
+  (:'A', '00000000-0000-7000-8000-0000000e6b03', :'DT');
+SELECT tt.assert(core.holds_role_permissions(:'MGR', :'r_trn', '00000000-0000-7000-8000-0000000e6b01') IS TRUE, 'EC-12h POSITIVE: a manager of branch A1 holds every trainer permission inside department DA (a department of A1)');
+SELECT tt.assert(core.holds_role_permissions(:'MGR', :'r_trn', '00000000-0000-7000-8000-0000000e6b02') IS FALSE, 'EC-12i NEGATIVE: one department outside the holder authority (DB, branch A2) makes the whole set fail: the check covers EVERY department');
+SELECT tt.assert(core.holds_role_permissions(:'MGR', :'r_trn', '00000000-0000-7000-8000-0000000e6b03') IS FALSE, 'EC-12j NEGATIVE: a whole-tenant department (no branch) is not covered by a branch-scoped holder: no broader fallback');
+SELECT tt.assert(core.holds_role_permissions(:'OWN1', :'r_trn', '00000000-0000-7000-8000-0000000e6b02') IS TRUE AND core.holds_role_permissions(:'OWN1', :'r_trn', '00000000-0000-7000-8000-0000000e6b03') IS TRUE, 'EC-12k POSITIVE: a whole-tenant holder covers every department, including the whole-tenant one');
+SELECT tt.assert(core.holds_role_permissions(:'TRN', :'r_trn', '00000000-0000-7000-8000-0000000e6b01') IS FALSE, 'EC-12l NEGATIVE: a user who holds nothing yet holds nothing for the assignment');
+-- a department-scoped holder (DA only) covers DA and nothing else
+UPDATE core.role_assignments SET status = 'ACTIVE', decided_by = :'MGR', decided_at = now() WHERE id = '00000000-0000-7000-8000-0000000e6b01';
+SELECT tt.assert(core.holds_role_permissions(:'TRN', :'r_trn', '00000000-0000-7000-8000-0000000e6b01') IS TRUE, 'EC-12m POSITIVE: once active, the department-scoped holder covers a department assignment of DA');
+SELECT tt.assert(core.holds_role_permissions(:'TRN', :'r_trn', '00000000-0000-7000-8000-0000000e6b02') IS FALSE AND core.holds_role_permissions(:'TRN', :'r_trn', '00000000-0000-7000-8000-0000000e6b03') IS FALSE,
+                 'EC-12n NEGATIVE: and not DB nor the whole-tenant department: a department scope never widens to the tenant or to another department');
+SELECT tt.assert(core.has_permission(:'TRN', :'p_trn') IS FALSE AND core.has_permission(:'TRN', :'p_trn', :'A1') IS FALSE AND core.has_permission(:'TRN', :'p_trn', NULL) IS FALSE, 'EC-12o the 3-argument has_permission is unchanged and still denies a DEPARTMENT scope');
+ROLLBACK;
+
+-- branches guard: the same rule as departments (parent must still be PENDING with BRANCHES scope)
+BEGIN; SELECT tt.ec_fixture(); SET LOCAL ROLE app_runtime; SELECT core.set_tenant(:'A');
+INSERT INTO core.role_assignments (id, tenant_id, user_id, role_id, scope_kind, assigned_by) VALUES ('00000000-0000-7000-8000-0000000e6b04', :'A', :'TRN', :'r_trn', 'BRANCHES', :'MGR');
+INSERT INTO core.role_assignment_branches (tenant_id, assignment_id, branch_id) VALUES (:'A', '00000000-0000-7000-8000-0000000e6b04', :'A1');
+UPDATE core.role_assignments SET status = 'ACTIVE', decided_by = :'MGR', decided_at = now() WHERE id = '00000000-0000-7000-8000-0000000e6b04';
+SELECT tt.expect_message(format($q$INSERT INTO core.role_assignment_branches (tenant_id, assignment_id, branch_id) VALUES (%L, '00000000-0000-7000-8000-0000000e6b04', %L)$q$, :'A', :'A2'), '23000', '%only to a PENDING assignment%', 'EC-12p a branch cannot be added to an assignment that is no longer PENDING');
+SELECT tt.expect_message(format($q$INSERT INTO core.role_assignment_branches (tenant_id, assignment_id, branch_id) VALUES (%L, '00000000-0000-7000-8000-0000000e6a99', %L)$q$, :'A', :'A2'), '23503', '%assignment not found%', 'EC-12q a branch cannot be added to an assignment that does not exist in this tenant');
+SELECT tt.assert(core.has_permission(:'TRN', :'p_trn', :'A1') IS TRUE AND core.has_permission(:'TRN', :'p_trn', :'A2') IS FALSE, 'EC-12r the activated BRANCHES assignment grants A1 and not A2');
+ROLLBACK;
+
+-- ================================================================ EC-13 (1C-5b) audit: old_value / new_value for employee department, position, status and branch assignment
+BEGIN; SELECT tt.ec_fixture(); SET LOCAL ROLE app_runtime; SELECT core.set_tenant(:'A');
+SELECT tt.as_actor(:'OWN1');
+INSERT INTO core.employees (id, tenant_id, person_id, hire_date, primary_branch_id, department_id) VALUES (:'EM1', :'A', :'E1', DATE '2026-01-05', :'A1', :'DA');
+UPDATE core.employees SET department_id = :'DT' WHERE id = :'EM1';
+UPDATE core.employees SET position_id = :'PA' WHERE id = :'EM1';
+UPDATE core.employees SET position_id = NULL WHERE id = :'EM1';
+UPDATE core.employees SET status = 'ON_LEAVE' WHERE id = :'EM1';
+UPDATE core.employees SET status = 'TERMINATED', terminated_on = (now() AT TIME ZONE 'Africa/Cairo')::date, termination_reason = 'resigned at own request' WHERE id = :'EM1';
+RESET ROLE;
+SELECT tt.assert((SELECT details -> 'old_value' = 'null'::jsonb AND details -> 'new_value' = jsonb_build_object('status', 'ACTIVE', 'primary_branch_id', :'A1'::text, 'department_id', :'DA'::text, 'position_id', NULL)
+                    FROM core.audit_log WHERE tenant_id = :'A' AND resource_id = :'EM1' AND action = 'security.employee.created'),
+                 'EC-13a creating an employee: old_value is JSON null and new_value holds status, branch, department and position (position is a JSON null, not a missing key)');
+SELECT tt.assert((SELECT count(*) = 1 AND bool_and(details -> 'old_value' = jsonb_build_object('department_id', :'DA'::text) AND details -> 'new_value' = jsonb_build_object('department_id', :'DT'::text))
+                    FROM core.audit_log WHERE tenant_id = :'A' AND resource_id = :'EM1' AND action = 'security.employee.updated' AND details -> 'new_value' ? 'department_id'),
+                 'EC-13b a department change records exactly the old and the new department, and only that');
+SELECT tt.assert((SELECT count(*) = 1 AND bool_and(details -> 'old_value' = jsonb_build_object('position_id', NULL) AND details -> 'new_value' = jsonb_build_object('position_id', :'PA'::text))
+                    FROM core.audit_log WHERE tenant_id = :'A' AND resource_id = :'EM1' AND action = 'security.employee.updated' AND details -> 'new_value' ->> 'position_id' = :'PA'),
+                 'EC-13c a position set from nothing: old_value carries a JSON null for position_id (null handling), new_value the position');
+SELECT tt.assert((SELECT count(*) = 1 AND bool_and(details -> 'old_value' = jsonb_build_object('position_id', :'PA'::text) AND details -> 'new_value' = jsonb_build_object('position_id', NULL))
+                    FROM core.audit_log WHERE tenant_id = :'A' AND resource_id = :'EM1' AND action = 'security.employee.updated' AND details -> 'old_value' ->> 'position_id' = :'PA'),
+                 'EC-13d a position cleared: new_value carries a JSON null (the key is present, so a cleared value cannot be mistaken for an unchanged one)');
+SELECT tt.assert((SELECT details -> 'old_value' = jsonb_build_object('status', 'ACTIVE') AND details -> 'new_value' = jsonb_build_object('status', 'ON_LEAVE') FROM core.audit_log WHERE tenant_id = :'A' AND resource_id = :'EM1' AND action = 'security.employee.on_leave'),
+                 'EC-13e a status change keeps its event name (on_leave) and records the old and the new status');
+SELECT tt.assert((SELECT details -> 'old_value' = jsonb_build_object('status', 'ON_LEAVE') AND details -> 'new_value' = jsonb_build_object('status', 'TERMINATED') FROM core.audit_log WHERE tenant_id = :'A' AND resource_id = :'EM1' AND action = 'security.employee.terminated'),
+                 'EC-13f termination keeps its event name (terminated) and records the old and the new status');
+SELECT tt.assert((SELECT count(*) = 1 AND bool_and(details -> 'old_value' = 'null'::jsonb AND details -> 'new_value' ->> 'status' = 'ACTIVE' AND details -> 'new_value' ->> 'ended_on' IS NULL AND details -> 'new_value' ? 'ended_on')
+                    FROM core.audit_log WHERE tenant_id = :'A' AND resource_type = 'employee_branch_assignment' AND action = 'security.employee_branch_assignment.created'),
+                 'EC-13g the automatic branch assignment: created with old_value JSON null and new_value status ACTIVE, ended_on JSON null');
+SELECT tt.assert((SELECT count(*) = 1 AND bool_and(details -> 'old_value' = jsonb_build_object('status', 'ACTIVE', 'ended_on', NULL) AND details -> 'new_value' ->> 'status' = 'ENDED' AND details -> 'new_value' ->> 'ended_on' IS NOT NULL)
+                    FROM core.audit_log WHERE tenant_id = :'A' AND resource_type = 'employee_branch_assignment' AND action = 'security.employee_branch_assignment.ended'),
+                 'EC-13h ending the branch assignment records status ACTIVE to ENDED and ended_on from JSON null to the date');
+SELECT tt.assert((SELECT count(*) = 0 FROM core.audit_log WHERE tenant_id = :'A' AND resource_id = :'EM1' AND details::text ~* 'resigned|reason|display_name|birth'),
+                 'EC-13i no termination reason, name or other free text reaches the audit details');
+SELECT tt.assert((SELECT count(*) = 0 FROM core.audit_log WHERE tenant_id = :'A' AND resource_type IN ('department', 'position') AND (details ? 'old_value' OR details ? 'new_value')),
+                 'EC-13j the other callers of the audit function (departments, positions) write exactly what they wrote before: no old_value or new_value');
+SELECT tt.assert((SELECT count(*) FROM core.audit_log WHERE tenant_id = :'A' AND resource_id = :'EM1' AND action IN ('security.employee.created', 'security.employee.updated', 'security.employee.on_leave', 'security.employee.terminated')) = 6,
+                 'EC-13k the event names are unchanged: created, updated (three), on_leave, terminated');
+ROLLBACK;

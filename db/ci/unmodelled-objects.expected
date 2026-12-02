@@ -199,6 +199,7 @@ function|core.role_assignment_branches_guard()|secdef=false
 function|core.role_assignment_departments_guard()|secdef=false
 function|core.role_assignments_department_guard()|secdef=false
 function|core.role_assignments_guard()|secdef=false
+function|core.role_assignments_scope_lock()|secdef=false
 function|core.role_permissions_guard()|secdef=false
 function|core.roles_immutable()|secdef=false
 function|core.rotate_refresh_token(p_old_hash bytea, p_new_hash bytea, p_new_expires timestamp with time zone)|secdef=false
@@ -517,6 +518,7 @@ trigger|core.role_assignment_branches.role_assignment_branches_guard|CREATE TRIG
 trigger|core.role_assignment_branches.role_assignment_branches_tenant_immutable|CREATE TRIGGER role_assignment_branches_tenant_immutable BEFORE UPDATE ON core.role_assignment_branches FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.role_assignment_departments.role_assignment_departments_guard|CREATE TRIGGER role_assignment_departments_guard BEFORE INSERT ON core.role_assignment_departments FOR EACH ROW EXECUTE FUNCTION core.role_assignment_departments_guard()
 trigger|core.role_assignment_departments.role_assignment_departments_tenant_immutable|CREATE TRIGGER role_assignment_departments_tenant_immutable BEFORE UPDATE ON core.role_assignment_departments FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.role_assignments.role_assignments_a_scope_lock|CREATE TRIGGER role_assignments_a_scope_lock BEFORE UPDATE ON core.role_assignments FOR EACH ROW WHEN (((old.status = 'PENDING'::text) AND (new.status <> 'PENDING'::text))) EXECUTE FUNCTION core.role_assignments_scope_lock()
 trigger|core.role_assignments.role_assignments_department_guard|CREATE TRIGGER role_assignments_department_guard BEFORE INSERT OR UPDATE ON core.role_assignments FOR EACH ROW EXECUTE FUNCTION core.role_assignments_department_guard()
 trigger|core.role_assignments.role_assignments_guard|CREATE TRIGGER role_assignments_guard BEFORE INSERT OR UPDATE ON core.role_assignments FOR EACH ROW EXECUTE FUNCTION core.role_assignments_guard()
 trigger|core.role_assignments.role_assignments_tenant_immutable|CREATE TRIGGER role_assignments_tenant_immutable BEFORE UPDATE ON core.role_assignments FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
