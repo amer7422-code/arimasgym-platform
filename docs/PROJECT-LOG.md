@@ -265,3 +265,11 @@ Decisions and instructions that must survive across sessions. Newest last.
 - **Owner-side review (20:39):** W must carry an explicit security warning. The owner also listed tentative leanings (D-16 A, D-17 yes, D-18 yes, 17a defer, X preferred, D-6 only with evidence), stated as **recommendations, not decisions**; none is recorded as decided.
 - **Done:** warning added to option W in Addendum 1 (risk acceptance in writing, documented access limits, no real-environment release under W if limits cannot be enforced; the database has one runtime role so it cannot separate components) and in the register row. X/Z/W remain deferred to the D13 design in 1E; the real-environment release block stays.
 - **Unchanged:** no migration, SQL, test, Prisma or code; 0021 not authorised; D-6, D-16, D-17, D-18, 17a and X/Z/W open; classification and register not approved as final.
+
+## 2026-12-02 21:15 - D-6 evidence: managed PostgreSQL probe on Aiven (documentation only)
+
+- **Probe:** a throwaway Aiven free-plan service (PostgreSQL 18.7, region do-blr, 1 CPU, 1 GB RAM, 20 connections, no PgBouncer), empty, used only for this check.
+- **Observed:** `btree_gist` 1.8 is listed as available and trusted; `CREATE EXTENSION btree_gist` succeeded for the provider admin user (not a superuser); the planned exclusion constraint `EXCLUDE USING gist (resource_id WITH =, tstzrange(starts_at, ends_at, '[)') WITH &&) WHERE (status = 'ACTIVE')` was created; an overlapping ACTIVE row was rejected, an overlapping RELEASED row and a row adjacent at the half-open boundary were accepted; `CREATE ROLE ... NOBYPASSRLS NOSUPERUSER` succeeded.
+- **Not tested:** GRANT, SECURITY DEFINER functions, PgBouncer (the tool blocks GRANT, CREATE FUNCTION and DO; the free plan has no pooler). The provider admin role has BYPASSRLS, so it must not run the application or the RLS tests.
+- **Scope of the evidence:** this one provider and PostgreSQL 18 only. It does not prove the production host, which is not yet named. D-6 stays **open** until the production host and PostgreSQL version are stated and the permission is verified there.
+- **Unchanged:** no migration, SQL file, test, Prisma or code in the repository; 0021 not authorised; D-6, D-16, D-17, D-18, 17a and X/Z/W open; classification and register not approved as final.
