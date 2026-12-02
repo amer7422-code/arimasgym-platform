@@ -1,3 +1,4 @@
+exclusion-constraint|core.resource_holds|resource_holds_no_overlap|EXCLUDE USING gist (resource_id WITH =, tstzrange(starts_at, ends_at, '[)'::text) WITH &&) WHERE ((status = 'ACTIVE'::text))
 optional-composite-fk|core.audit_log|audit_log_tenant_id_branch_id_fkey|FOREIGN KEY (tenant_id, branch_id) REFERENCES core.branches(tenant_id, id)
 optional-composite-fk|core.departments|departments_tenant_id_branch_id_fkey|FOREIGN KEY (tenant_id, branch_id) REFERENCES core.branches(tenant_id, id)
 optional-composite-fk|core.departments|departments_tenant_id_parent_id_fkey|FOREIGN KEY (tenant_id, parent_id) REFERENCES core.departments(tenant_id, id)
@@ -12,6 +13,7 @@ optional-composite-fk|core.person_unmerge_operations|person_unmerge_operations_t
 optional-composite-fk|core.person_unmerge_operations|person_unmerge_operations_tenant_id_executed_by_fkey|FOREIGN KEY (tenant_id, executed_by) REFERENCES core.users(tenant_id, id)
 optional-composite-fk|core.person_unmerge_operations|person_unmerge_operations_tenant_id_rejected_by_fkey|FOREIGN KEY (tenant_id, rejected_by) REFERENCES core.users(tenant_id, id)
 optional-composite-fk|core.persons|persons_tenant_id_merged_into_fkey|FOREIGN KEY (tenant_id, merged_into) REFERENCES core.persons(tenant_id, id)
+optional-composite-fk|core.resources|resources_tenant_id_parent_id_fkey|FOREIGN KEY (tenant_id, parent_id) REFERENCES core.resources(tenant_id, id)
 optional-composite-fk|core.role_assignments|role_assignments_tenant_id_decided_by_fkey|FOREIGN KEY (tenant_id, decided_by) REFERENCES core.users(tenant_id, id)
 optional-composite-fk|core.role_assignments|role_assignments_tenant_id_revoked_by_fkey|FOREIGN KEY (tenant_id, revoked_by) REFERENCES core.users(tenant_id, id)
 optional-composite-fk|core.sessions|sessions_tenant_id_device_id_fkey|FOREIGN KEY (tenant_id, device_id) REFERENCES core.mobile_devices(tenant_id, id)

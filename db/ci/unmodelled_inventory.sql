@@ -13,6 +13,10 @@ SELECT 'check|' || n.nspname || '.' || c.relname || '.' || con.conname || '|' ||
   FROM pg_constraint con JOIN pg_class c ON c.oid = con.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
   WHERE n.nspname = 'core' AND con.contype = 'c'
 UNION ALL
+SELECT 'exclusion|' || n.nspname || '.' || c.relname || '.' || con.conname || '|' || pg_get_constraintdef(con.oid)
+  FROM pg_constraint con JOIN pg_class c ON c.oid = con.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'core' AND con.contype = 'x'
+UNION ALL
 SELECT 'function|' || n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')|secdef=' || p.prosecdef
   FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'core'
 UNION ALL

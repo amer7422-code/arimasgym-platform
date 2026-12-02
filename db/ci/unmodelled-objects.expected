@@ -56,7 +56,7 @@ check|core.mobile_devices.mobile_devices_public_key_check|CHECK ((octet_length(p
 check|core.outbox_messages.outbox_messages_attempts_check|CHECK ((attempts >= 0))
 check|core.outbox_messages.outbox_messages_event_type_check|CHECK ((event_type ~ '^[a-z_]+\.[a-z_]+\.[a-z_]+$'::text))
 check|core.outbox_messages.outbox_messages_event_version_check|CHECK ((event_version >= 1))
-check|core.permissions.permissions_code_check|CHECK ((code ~ '^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$'::text))
+check|core.permissions.permissions_code_check|CHECK ((code ~ '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,2}$'::text))
 check|core.permissions.permissions_description_check|CHECK ((length(btrim(description)) > 0))
 check|core.person_merge_operations.person_merge_ops_distinct_check|CHECK ((source_person_id <> target_person_id))
 check|core.person_merge_operations.person_merge_ops_invalidated_check|CHECK (((status = 'INVALIDATED'::text) = ((invalidated_reason IS NOT NULL) AND (length(btrim(invalidated_reason)) >= 3))))
@@ -112,6 +112,16 @@ check|core.positions.positions_code_check|CHECK ((code ~ '^[A-Z0-9_-]{1,32}$'::t
 check|core.positions.positions_name_check|CHECK ((((name_ar IS NOT NULL) AND (length(btrim(name_ar)) > 0)) OR ((name_en IS NOT NULL) AND (length(btrim(name_en)) > 0))))
 check|core.positions.positions_status_check|CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'ARCHIVED'::text])))
 check|core.refresh_tokens.refresh_tokens_hash_check|CHECK ((octet_length(token_hash) = 32))
+check|core.resource_holds.resource_holds_range_check|CHECK ((isfinite(starts_at) AND isfinite(ends_at) AND (ends_at > starts_at)))
+check|core.resource_holds.resource_holds_reason_check|CHECK (((release_reason IS NULL) OR (release_reason ~ '^[A-Z_]{3,40}$'::text)))
+check|core.resource_holds.resource_holds_release_check|CHECK ((((status = 'RELEASED'::text) = (released_at IS NOT NULL)) AND ((status = 'RELEASED'::text) = (release_reason IS NOT NULL))))
+check|core.resource_holds.resource_holds_status_check|CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'RELEASED'::text])))
+check|core.resources.resources_archived_check|CHECK (((status = 'ARCHIVED'::text) = (archived_at IS NOT NULL)))
+check|core.resources.resources_code_check|CHECK ((code ~ '^[A-Z0-9_-]{1,32}$'::text))
+check|core.resources.resources_name_check|CHECK ((((name_ar IS NOT NULL) AND (length(btrim(name_ar)) > 0)) OR ((name_en IS NOT NULL) AND (length(btrim(name_en)) > 0))))
+check|core.resources.resources_parent_check|CHECK ((parent_id IS DISTINCT FROM id))
+check|core.resources.resources_status_check|CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'INACTIVE'::text, 'ARCHIVED'::text])))
+check|core.resources.resources_type_check|CHECK ((resource_type = ANY (ARRAY['ROOM'::text, 'ZONE'::text, 'COURT'::text, 'POOL'::text, 'OTHER'::text])))
 check|core.role_assignments.role_assignments_decided_at_check|CHECK (((decided_by IS NULL) = (decided_at IS NULL)))
 check|core.role_assignments.role_assignments_decided_check|CHECK (((status = 'PENDING'::text) = (decided_by IS NULL)))
 check|core.role_assignments.role_assignments_principal_check|CHECK ((principal_type = 'STAFF'::text))
@@ -150,6 +160,7 @@ check|core.users.users_email_check|CHECK (((email IS NULL) OR ((email = lower(em
 check|core.users.users_phone_check|CHECK (((phone_e164 IS NULL) OR (phone_e164 ~ '^\+[1-9][0-9]{7,14}$'::text)))
 check|core.users.users_principal_type_check|CHECK ((principal_type = ANY (ARRAY['STAFF'::text, 'MEMBER'::text])))
 check|core.users.users_status_check|CHECK ((status = ANY (ARRAY['INVITED'::text, 'ACTIVE'::text, 'LOCKED'::text, 'DISABLED'::text])))
+exclusion|core.resource_holds.resource_holds_no_overlap|EXCLUDE USING gist (resource_id WITH =, tstzrange(starts_at, ends_at, '[)'::text) WITH &&) WHERE ((status = 'ACTIVE'::text))
 function|core.apply_subscription(p_subscription uuid)|secdef=false
 function|core.assume_actor(p_token text)|secdef=true
 function|core.audit_log_protect_security()|secdef=false
@@ -207,6 +218,11 @@ function|core.platform_invoices_guard()|secdef=false
 function|core.positions_guard()|secdef=false
 function|core.record_actor_assertion_event(p_tenant uuid, p_outcome text, p_reason text, p_actor uuid, p_jti uuid, p_kid text)|secdef=true
 function|core.require_person_merge_actor(p_actor uuid)|secdef=false
+function|core.resource_audit_detail()|secdef=false
+function|core.resource_chain(p_tenant uuid, p_resource uuid)|secdef=false
+function|core.resource_holds_guard()|secdef=false
+function|core.resource_require_actor(p_what text)|secdef=false
+function|core.resources_guard()|secdef=false
 function|core.role_assignment_branches_guard()|secdef=false
 function|core.role_assignment_departments_guard()|secdef=false
 function|core.role_assignments_department_guard()|secdef=false
@@ -296,6 +312,10 @@ grant|core.positions|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCA
 grant|core.positions|app_runtime:INSERT,SELECT
 grant|core.refresh_tokens|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.refresh_tokens|app_runtime:INSERT,SELECT
+grant|core.resource_holds|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.resource_holds|app_runtime:INSERT,SELECT
+grant|core.resources|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.resources|app_runtime:INSERT,SELECT
 grant|core.role_assignment_branches|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.role_assignment_branches|app_runtime:INSERT,SELECT
 grant|core.role_assignment_branches|platform_admin:SELECT
@@ -369,6 +389,8 @@ policy|core.platform_invoices.platform_admin_all|ALL roles=platform_admin
 policy|core.platform_invoices.tenant_isolation|ALL roles=app_runtime
 policy|core.positions.tenant_isolation|ALL roles=app_runtime
 policy|core.refresh_tokens.tenant_isolation|ALL roles=app_runtime
+policy|core.resource_holds.tenant_isolation|ALL roles=app_runtime
+policy|core.resources.tenant_isolation|ALL roles=app_runtime
 policy|core.role_assignment_branches.platform_admin_read|SELECT roles=platform_admin
 policy|core.role_assignment_branches.tenant_isolation|ALL roles=app_runtime
 policy|core.role_assignment_departments.platform_admin_read|SELECT roles=platform_admin
@@ -429,6 +451,8 @@ rls|core.platform_counters|enabled=false forced=false
 rls|core.platform_invoices|enabled=true forced=true
 rls|core.positions|enabled=true forced=true
 rls|core.refresh_tokens|enabled=true forced=true
+rls|core.resource_holds|enabled=true forced=true
+rls|core.resources|enabled=true forced=true
 rls|core.role_assignment_branches|enabled=true forced=true
 rls|core.role_assignment_departments|enabled=true forced=true
 rls|core.role_assignments|enabled=true forced=true
@@ -460,6 +484,9 @@ sequence-or-index|core.person_relationship_registry_ref_schema_ref_table_ref_col
 sequence-or-index|core.person_unmerge_ops_live_merge_uq|CREATE UNIQUE INDEX person_unmerge_ops_live_merge_uq ON core.person_unmerge_operations USING btree (tenant_id, merge_operation_id) WHERE (status = 'EXECUTED'::text)
 sequence-or-index|core.person_unmerge_ops_open_merge_uq|CREATE UNIQUE INDEX person_unmerge_ops_open_merge_uq ON core.person_unmerge_operations USING btree (tenant_id, merge_operation_id) WHERE (status = ANY (ARRAY['PROPOSED'::text, 'APPROVED'::text]))
 sequence-or-index|core.persons_tenant_phone_active_uq|CREATE UNIQUE INDEX persons_tenant_phone_active_uq ON core.persons USING btree (tenant_id, phone_e164) WHERE ((status = 'ACTIVE'::text) AND (phone_e164 IS NOT NULL))
+sequence-or-index|core.resource_holds_no_overlap|CREATE INDEX resource_holds_no_overlap ON core.resource_holds USING gist (resource_id, tstzrange(starts_at, ends_at, '[)'::text)) WHERE (status = 'ACTIVE'::text)
+sequence-or-index|core.resource_holds_resource_idx|CREATE INDEX resource_holds_resource_idx ON core.resource_holds USING btree (tenant_id, resource_id, ends_at) WHERE (status = 'ACTIVE'::text)
+sequence-or-index|core.resources_parent_idx|CREATE INDEX resources_parent_idx ON core.resources USING btree (tenant_id, parent_id) WHERE (parent_id IS NOT NULL)
 sequence-or-index|core.role_assignments_live_tenant_uq|CREATE UNIQUE INDEX role_assignments_live_tenant_uq ON core.role_assignments USING btree (tenant_id, user_id, role_id) WHERE ((scope_kind = 'TENANT'::text) AND (status = ANY (ARRAY['PENDING'::text, 'ACTIVE'::text])))
 sequence-or-index|core.tenant_subscriptions_live_uq|CREATE UNIQUE INDEX tenant_subscriptions_live_uq ON core.tenant_subscriptions USING btree (tenant_id) WHERE (status <> 'CANCELLED'::text)
 sequence-or-index|core.users_tenant_email_uq|CREATE UNIQUE INDEX users_tenant_email_uq ON core.users USING btree (tenant_id, email) WHERE (email IS NOT NULL)
@@ -535,6 +562,18 @@ trigger|core.positions.positions_no_delete|CREATE TRIGGER positions_no_delete BE
 trigger|core.positions.positions_tenant_immutable|CREATE TRIGGER positions_tenant_immutable BEFORE UPDATE ON core.positions FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.positions.positions_touch|CREATE TRIGGER positions_touch BEFORE UPDATE ON core.positions FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.refresh_tokens.refresh_tokens_tenant_immutable|CREATE TRIGGER refresh_tokens_tenant_immutable BEFORE UPDATE ON core.refresh_tokens FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.resource_holds.resource_holds_audit_detail|CREATE TRIGGER resource_holds_audit_detail AFTER INSERT OR UPDATE ON core.resource_holds FOR EACH ROW EXECUTE FUNCTION core.resource_audit_detail()
+trigger|core.resource_holds.resource_holds_audit|CREATE TRIGGER resource_holds_audit AFTER INSERT OR UPDATE ON core.resource_holds FOR EACH ROW EXECUTE FUNCTION core.person_operation_audit('resource_hold', 'created')
+trigger|core.resource_holds.resource_holds_guard|CREATE TRIGGER resource_holds_guard BEFORE INSERT OR UPDATE ON core.resource_holds FOR EACH ROW EXECUTE FUNCTION core.resource_holds_guard()
+trigger|core.resource_holds.resource_holds_no_delete|CREATE TRIGGER resource_holds_no_delete BEFORE DELETE ON core.resource_holds FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
+trigger|core.resource_holds.resource_holds_tenant_immutable|CREATE TRIGGER resource_holds_tenant_immutable BEFORE UPDATE ON core.resource_holds FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.resource_holds.resource_holds_touch|CREATE TRIGGER resource_holds_touch BEFORE UPDATE ON core.resource_holds FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
+trigger|core.resources.resources_audit_detail|CREATE TRIGGER resources_audit_detail AFTER INSERT OR UPDATE ON core.resources FOR EACH ROW EXECUTE FUNCTION core.resource_audit_detail()
+trigger|core.resources.resources_audit|CREATE TRIGGER resources_audit AFTER INSERT OR UPDATE ON core.resources FOR EACH ROW EXECUTE FUNCTION core.person_operation_audit('resource', 'created')
+trigger|core.resources.resources_guard|CREATE TRIGGER resources_guard BEFORE INSERT OR UPDATE ON core.resources FOR EACH ROW EXECUTE FUNCTION core.resources_guard()
+trigger|core.resources.resources_no_delete|CREATE TRIGGER resources_no_delete BEFORE DELETE ON core.resources FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
+trigger|core.resources.resources_tenant_immutable|CREATE TRIGGER resources_tenant_immutable BEFORE UPDATE ON core.resources FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.resources.resources_touch|CREATE TRIGGER resources_touch BEFORE UPDATE ON core.resources FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.role_assignment_branches.role_assignment_branches_guard|CREATE TRIGGER role_assignment_branches_guard BEFORE INSERT ON core.role_assignment_branches FOR EACH ROW EXECUTE FUNCTION core.role_assignment_branches_guard()
 trigger|core.role_assignment_branches.role_assignment_branches_tenant_immutable|CREATE TRIGGER role_assignment_branches_tenant_immutable BEFORE UPDATE ON core.role_assignment_branches FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.role_assignment_departments.role_assignment_departments_guard|CREATE TRIGGER role_assignment_departments_guard BEFORE INSERT ON core.role_assignment_departments FOR EACH ROW EXECUTE FUNCTION core.role_assignment_departments_guard()

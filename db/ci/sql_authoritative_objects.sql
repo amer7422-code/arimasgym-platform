@@ -16,4 +16,11 @@ SELECT 'partial-unique-index|' || i.indrelid::regclass::text || '|' || ic.relnam
 FROM pg_index i
 JOIN pg_class ic ON ic.oid = i.indexrelid
 JOIN pg_namespace n ON n.oid = ic.relnamespace
-WHERE i.indisunique AND i.indpred IS NOT NULL AND n.nspname NOT IN ('pg_catalog', 'information_schema');
+WHERE i.indisunique AND i.indpred IS NOT NULL AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+UNION ALL
+-- exclusion-constraint : an EXCLUDE constraint (Phase 1C dose 1C-6, core.resource_holds). Prisma has no representation for it at all, so
+-- a silent drop of the overlap guard would not be caught by `prisma migrate diff`; this list is what catches it.
+SELECT 'exclusion-constraint|' || c.conrelid::regclass::text || '|' || c.conname::text || '|' || pg_get_constraintdef(c.oid)
+FROM pg_constraint c
+JOIN pg_namespace n ON n.oid = c.connamespace
+WHERE c.contype = 'x' AND n.nspname NOT IN ('pg_catalog', 'information_schema');

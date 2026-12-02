@@ -71,6 +71,8 @@ model Tenant {
   employeeBranchAssignments    EmployeeBranchAssignment[]
   roleAssignmentDepartments    RoleAssignmentDepartment[]
   fileObjects                  FileObject[]
+  resources                    Resource[]
+  resourceHolds                ResourceHold[]
 
   @@map("tenants")
   @@schema("core")
@@ -94,6 +96,7 @@ model Branch {
   roleAssignmentBranches RoleAssignmentBranch[]
   employees                 Employee[]
   employeeBranchAssignments EmployeeBranchAssignment[]
+  resources                 Resource[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -964,5 +967,55 @@ model FileObject {
   @@index([tenantId, kind, status], map: "file_objects_kind_status_idx")
   @@index([tenantId, createdAt], map: "file_objects_created_idx")
   @@map("file_objects")
+  @@schema("core")
+}
+
+// 0022 (Phase 1C dose 1C-6): a bookable resource (room, zone, court, pool) of one branch, in a tree (parent_id is immutable).
+// The optional composite foreign key (tenant_id, parent_id) is SQL-only (pinned as a DropForeignKey in db/ci/prisma-diff-allowed.expected).
+model Resource {
+  id           String    @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  branchId     String    @map("branch_id") @db.Uuid
+  parentId     String?   @map("parent_id") @db.Uuid
+  resourceType String    @map("resource_type")
+  code         String
+  nameAr       String?   @map("name_ar")
+  nameEn       String?   @map("name_en")
+  status       String    @default("ACTIVE")
+  archivedAt   DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant         @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  branch Branch         @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  holds  ResourceHold[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, branchId, code])
+  @@index([tenantId, branchId, status], map: "resources_branch_idx")
+  @@index([tenantId, parentId], map: "resources_parent_idx")
+  @@map("resources")
+  @@schema("core")
+}
+
+// 0022: a time hold on a resource. The overlap guard (EXCLUDE USING gist ... WHERE status = 'ACTIVE') is SQL-only; Prisma cannot model it.
+model ResourceHold {
+  id            String    @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  resourceId    String    @map("resource_id") @db.Uuid
+  startsAt      DateTime  @map("starts_at") @db.Timestamptz(6)
+  endsAt        DateTime  @map("ends_at") @db.Timestamptz(6)
+  status        String    @default("ACTIVE")
+  releasedAt    DateTime? @map("released_at") @db.Timestamptz(6)
+  releaseReason String?   @map("release_reason")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  resource Resource @relation(fields: [tenantId, resourceId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, resourceId, endsAt], map: "resource_holds_resource_idx")
+  @@map("resource_holds")
   @@schema("core")
 }
