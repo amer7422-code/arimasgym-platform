@@ -218,3 +218,11 @@ Decisions and instructions that must survive across sessions. Newest last.
 - **Commit check the owner can repeat:** `git show --stat 82e6f0d` lists three documentation files; `git diff --stat 3fb86bb 82e6f0d -- db` is empty (read here, local).
 - **Not verified (N):** the production PostgreSQL host and extension permission there; `btree_gist` in the CI container; Prisma diff for an exclusion constraint. No execution this turn.
 - **Unchanged:** no migration, SQL, test or code; 0001 to 0020 untouched; open items PG-06, PG-07, R-02, R-04, R-05, F-4, F-5 (application half) remain OPEN; Person merge/unmerge not production-enabled; status line unchanged; no 1C-7.
+
+## 2026-12-02 20:30 - Phase 1C-6: final pre-execution plan (documentation only)
+
+- **Owner decisions (20:11):** D-5b no depth cap; D-9b no fixed booking window; D-9c finite bounds; D-11 `supersedes_hold_id` deferred; D-14 R3 and a seventh definer release function approved as a documented S05 exception (design only); audit mix (ordinary triggers plus `security.resource_hold.release` in the same transaction); D-15 trusted actor mandatory; D-16 unresolved; D-6 conditional on the production host.
+- **Delivered:** `docs/phase-1c/PHASE-1C-6-FINAL-PREEXECUTION-PLAN.md`. It consolidates the first plan, Revision 1, Revision 2 and the decisions; defines D-16 options A, B, C (recommendation A, needs a ruling); specifies the release function, its checks and the S05 pin change from six to seven; raises D-17 (one release permission code) and D-18 (hold creation as a verified-actor INSERT).
+- **Read from the repository (F):** `security.*` audit rows are accepted only when `current_user = 'app_migrator'` (0017), so the definer function can write the release event without changing that guard or `person_operation_audit()`; all roles are NOBYPASSRLS.
+- **Not verified (N):** the production PostgreSQL host and `btree_gist` permission there or in CI; the Prisma diff for an exclusion constraint. No execution this turn.
+- **Unchanged:** no migration, SQL, test or code; 0001 to 0020 untouched; 0021 not allowed before D-16 and D-6; open items PG-06, PG-07, R-02, R-04, R-05, F-4, F-5 (application half) remain OPEN; Person merge/unmerge not production-enabled; status line unchanged; no 1C-7.
