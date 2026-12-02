@@ -259,3 +259,9 @@ Decisions and instructions that must survive across sessions. Newest last.
 - **Owner-side review (20:37):** the capacity decision was named in the register header but had no row in the owner decisions table.
 - **Done:** added row 17a (capacity column) and a row for the D13/D24 release enforcement choice X, Z or W to the table in `docs/ops/DEFERRED-FEATURES-REGISTER.md`. Both are open and approve nothing.
 - **Unchanged:** no migration, SQL, test, Prisma or code; 0021 not authorised; D-6, D-16, D-17, D-18, 17a and X/Z/W open; classification and register not approved as final.
+
+## 2026-12-02 21:45 - Option W security warning (documentation only)
+
+- **Owner-side review (20:39):** W must carry an explicit security warning. The owner also listed tentative leanings (D-16 A, D-17 yes, D-18 yes, 17a defer, X preferred, D-6 only with evidence), stated as **recommendations, not decisions**; none is recorded as decided.
+- **Done:** warning added to option W in Addendum 1 (risk acceptance in writing, documented access limits, no real-environment release under W if limits cannot be enforced; the database has one runtime role so it cannot separate components) and in the register row. X/Z/W remain deferred to the D13 design in 1E; the real-environment release block stays.
+- **Unchanged:** no migration, SQL, test, Prisma or code; 0021 not authorised; D-6, D-16, D-17, D-18, 17a and X/Z/W open; classification and register not approved as final.
