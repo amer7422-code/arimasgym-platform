@@ -1,5 +1,7 @@
 # Application services plan (documentation only, proposal)
 
+> **SUPERSEDED 2026-12-02 22:50 by `docs/ops/APPLICATION-MVP-PLAN.md`** (which records the owner's five gap decisions). Kept for history; where they differ, the MVP plan governs.
+
 > Written 2026-12-02 on the owner choice "application-services planning, documentation only". Everything below is a **proposal by me, not a decision**. It authorises no phase, no code, no migration, and does not change any gate. 1C-6 and 1C-8 stay not authorised; D-6, D-16, D-17, D-18, 17a and X/Z/W stay open; M-22 values stay provisional.
 > **Sources read:** `docs/ops/COMPETITIVE-GAP-GYM-ENGINE.md`, `docs/phase-1a/H-phase-1b-1f-execution-plan.md` (line on application layer), `docs/phase-1b/ACCEPTANCE-GATE.md` (PG-06, PG-07, R-02, R-04, R-05, F-4), `docs/phase-1c/ACTOR-TRUST-BOUNDARY.md`, `src/db/*`, `src/security/actor-assertion.ts`. Not re-read: the capability matrix rows (I cite dose ids, not CAP ids, except where already named in the gap analysis).
 

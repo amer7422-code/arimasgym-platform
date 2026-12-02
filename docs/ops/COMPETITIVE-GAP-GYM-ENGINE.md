@@ -42,6 +42,8 @@ The competitor ships web, member and staff apps today. We have a database founda
 
 ## Gaps: advertised by them, absent from our plan
 
+> **Owner decisions of 2026-12-02 22:33** now cover five of these gaps for application planning: dynamic tenant branding in one Flutter member app (standalone builds post-MVP); Excel or CSV import mandatory for V1; self-service trial or guest pass mandatory for V1; lightweight contextual help in V1; consent-gated retention campaigns. Recorded in `docs/ops/APPLICATION-MVP-PLAN.md`, section 1. The payment provider remains open.
+
 | Gap | Note |
 |---|---|
 | Branded (white-label) member app per gym | Nothing in the capability matrix. Needs a decision (tenant branding model, store publishing). |
