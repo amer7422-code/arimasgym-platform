@@ -253,3 +253,9 @@ Decisions and instructions that must survive across sessions. Newest last.
 - **Owner-side review (20:33):** the DF-08 and DF-04 rows could be read without the addendum.
 - **Done:** DF-08 now lists its four activation conditions (D13 model, F-5 application half closed, owner choice of X, Z or W, tests T1 to T3) and states release is not enabled in a real environment until all hold. DF-04 now states it is conditional on D-16 (A, B, C outcomes) and is not scheduled.
 - **Unchanged:** no migration, SQL, test, Prisma or code; 0021 not authorised; D-6, D-16, D-17, D-18, 17a and X/Z/W open; classification and register not approved as final.
+
+## 2026-12-02 21:30 - Register: owner decisions table completed (documentation only)
+
+- **Owner-side review (20:37):** the capacity decision was named in the register header but had no row in the owner decisions table.
+- **Done:** added row 17a (capacity column) and a row for the D13/D24 release enforcement choice X, Z or W to the table in `docs/ops/DEFERRED-FEATURES-REGISTER.md`. Both are open and approve nothing.
+- **Unchanged:** no migration, SQL, test, Prisma or code; 0021 not authorised; D-6, D-16, D-17, D-18, 17a and X/Z/W open; classification and register not approved as final.
