@@ -240,3 +240,10 @@ Decisions and instructions that must survive across sessions. Newest last.
 - **Done:** `docs/ops/DEFERRED-FEATURES-REGISTER.md` (nine entries DF-01 to DF-09 plus the owner decisions D-6, D-16, D-17, D-18) and `docs/phase-1c/PHASE-1C-6-CLASSIFICATION.md` (nineteen items, each with decision, class, reason, what to keep, revisit condition).
 - **Not approved by listing:** D-6, D-16, D-17 and D-18 stay open; D-17 and D-18 are recommendations only and need the owner's explicit confirmation.
 - **Unchanged:** no migration, SQL, test, Prisma or code; 0001 to 0020 untouched; 0021 not authorised; open items PG-06, PG-07, R-02, R-04, R-05, F-4, F-5 (application half); Person merge/unmerge not production-enabled.
+
+## 2026-12-02 21:05 - Classification Addendum 1 (documentation only)
+
+- **Owner-side review (20:29):** direction accepted; four corrections requested before final approval.
+- **Done:** `docs/phase-1c/PHASE-1C-6-CLASSIFICATION-ADDENDUM-1.md`; one-line pointers added to the classification and the register. A1 capacity column reclassified as an open decision (no Phase 1A document requires it; enforcement stays with D13). A2 DF-04 made conditional on D-16. A3 neutral wording for item 7. A4 D13/D24 release authorisation gap recorded with options X, Z, W (none adopted), tests T1 to T3 (1E) and a gate before release is enabled in a real environment.
+- **Plan consequence:** the `capacity` line in section 3 of the final plan is not adopted until the owner decides.
+- **Unchanged:** no migration, SQL, test, Prisma or code; 0001 to 0020 untouched; 0021 not authorised; D-6, D-16, D-17, D-18 open; open items PG-06, PG-07, R-02, R-04, R-05, F-4, F-5 (application half); Person merge/unmerge not production-enabled.

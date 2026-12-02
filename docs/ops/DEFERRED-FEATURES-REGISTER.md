@@ -1,5 +1,7 @@
 # Deferred Feature Register (Annex 21.4)
 
+> **Corrected in part by `docs/phase-1c/PHASE-1C-6-CLASSIFICATION-ADDENDUM-1.md`: DF-04 is conditional on D-16; DF-08 gains a release gate; the capacity column is an open decision. The addendum governs. Not approved as final.**
+
 > **Documentation only. Authorised by the owner, 2026-12-02 20:20.** Listing a feature here does **not** approve it, schedule it or create any table, function or code for it. A feature is never "implemented" because its foundation exists (21.4). Open policy decisions stay open until the owner decides them.
 > **Evidence classes:** (F) read from a repository file; (N) not verified.
 > **Classes:** Foundation = needed now, the domain cannot be built without it; Future Extension = must not be blocked, nothing built now; Deferred Feature = not built, no table or function; Open Policy Decision = needs the owner's decision before adoption.

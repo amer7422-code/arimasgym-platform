@@ -1,5 +1,7 @@
 # Phase 1C-6 classification of items (Annex 21.1)
 
+> **Corrected in part by `PHASE-1C-6-CLASSIFICATION-ADDENDUM-1.md` (items 7 and 17; release authorisation gap). Where they differ, the addendum governs. Not approved as final.**
+
 > **Documentation only, authorised 2026-12-02 20:20.** No implementation is authorised; **0021 is not authorised.** Classification does not approve any item. Source of every item: `PHASE-1C-6-FINAL-PREEXECUTION-PLAN.md` (the plan) and the owner's decisions of 20:11 and 20:20. Register entries: `docs/ops/DEFERRED-FEATURES-REGISTER.md`.
 
 | # | Item | Current decision or requirement | Class | Why | Keep now so later development is not blocked | Revisit when |
