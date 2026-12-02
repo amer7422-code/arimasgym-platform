@@ -233,3 +233,10 @@ Decisions and instructions that must survive across sessions. Newest last.
 - **Done:** `docs/ops/MASTER-PROMPT-ANNEX-21.md` records the annex and the two-level reference (Master Prompt plus repository execution state). The Master Prompt is not stored in the repository, so this is the repository copy. It changes no phase decision.
 - **Not done, needs the owner's instruction:** a Deferred Feature Register; classifying 1C-6 items under 21.1.
 - **Unchanged:** no migration, SQL, test or code; 0001 to 0020 untouched; 0021 not allowed before D-16 and D-6; open items PG-06, PG-07, R-02, R-04, R-05, F-4, F-5 (application half); Person merge/unmerge not production-enabled; no 1C-7.
+
+## 2026-12-02 20:50 - Deferred Feature Register and 1C-6 classification (documentation only)
+
+- **Owner authorisation (20:20):** documentation only, two steps: a central register per Annex 21.4 and a classification of 1C-6 items per 21.1.
+- **Done:** `docs/ops/DEFERRED-FEATURES-REGISTER.md` (nine entries DF-01 to DF-09 plus the owner decisions D-6, D-16, D-17, D-18) and `docs/phase-1c/PHASE-1C-6-CLASSIFICATION.md` (nineteen items, each with decision, class, reason, what to keep, revisit condition).
+- **Not approved by listing:** D-6, D-16, D-17 and D-18 stay open; D-17 and D-18 are recommendations only and need the owner's explicit confirmation.
+- **Unchanged:** no migration, SQL, test, Prisma or code; 0001 to 0020 untouched; 0021 not authorised; open items PG-06, PG-07, R-02, R-04, R-05, F-4, F-5 (application half); Person merge/unmerge not production-enabled.
