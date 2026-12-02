@@ -33,6 +33,16 @@ check|core.employees.employees_reason_check|CHECK ((((status = 'TERMINATED'::tex
 check|core.employees.employees_status_check|CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'ON_LEAVE'::text, 'TERMINATED'::text])))
 check|core.employees.employees_terminated_after_hire_check|CHECK (((terminated_on IS NULL) OR (terminated_on >= hire_date)))
 check|core.employees.employees_terminated_check|CHECK (((status = 'TERMINATED'::text) = (terminated_on IS NOT NULL)))
+check|core.file_objects.file_objects_available_check|CHECK (((status = 'AVAILABLE'::text) <= ((checksum_sha256 IS NOT NULL) AND (available_at IS NOT NULL))))
+check|core.file_objects.file_objects_checksum_check|CHECK (((checksum_sha256 IS NULL) OR (checksum_sha256 ~ '^[0-9a-f]{64}$'::text)))
+check|core.file_objects.file_objects_content_type_check|CHECK ((((kind <> 'PHOTO'::text) OR (content_type = ANY (ARRAY['image/jpeg'::text, 'image/png'::text, 'image/webp'::text]))) AND ((kind <> 'DOCUMENT'::text) OR (content_type = 'application/pdf'::text))))
+check|core.file_objects.file_objects_deleted_check|CHECK ((((status = 'DELETED'::text) = (deleted_at IS NOT NULL)) AND ((status = 'DELETED'::text) = (delete_reason IS NOT NULL)) AND ((delete_reason IS NULL) OR ((length(btrim(delete_reason)) >= 3) AND (length(btrim(delete_reason)) <= 200)))))
+check|core.file_objects.file_objects_key_check|CHECK ((object_key = (((tenant_id)::text || '/'::text) || (id)::text)))
+check|core.file_objects.file_objects_kind_check|CHECK ((kind = ANY (ARRAY['PHOTO'::text, 'DOCUMENT'::text])))
+check|core.file_objects.file_objects_name_check|CHECK ((((length(btrim(original_name)) >= 1) AND (length(btrim(original_name)) <= 255)) AND (POSITION(('/'::text) IN (original_name)) = 0) AND (POSITION(('\'::text) IN (original_name)) = 0) AND (original_name !~ '[[:cntrl:]]'::text)))
+check|core.file_objects.file_objects_pending_check|CHECK (((status = 'PENDING'::text) <= ((checksum_sha256 IS NULL) AND (available_at IS NULL))))
+check|core.file_objects.file_objects_size_check|CHECK (((size_bytes > 0) AND ((kind <> 'PHOTO'::text) OR (size_bytes <= 5242880)) AND ((kind <> 'DOCUMENT'::text) OR (size_bytes <= 10485760))))
+check|core.file_objects.file_objects_status_check|CHECK ((status = ANY (ARRAY['PENDING'::text, 'AVAILABLE'::text, 'DELETED'::text])))
 check|core.idempotency_keys.idempotency_keys_key_check|CHECK (((length(key) >= 8) AND (length(key) <= 200)))
 check|core.idempotency_keys.idempotency_keys_scope_check|CHECK (((length(scope) >= 1) AND (length(scope) <= 120)))
 check|core.idempotency_keys.idempotency_keys_status_check|CHECK ((status = ANY (ARRAY['IN_PROGRESS'::text, 'COMPLETED'::text])))
@@ -153,6 +163,8 @@ function|core.employees_after_insert()|secdef=false
 function|core.employees_after_terminate()|secdef=false
 function|core.employees_guard()|secdef=false
 function|core.entitlement_limit(p_key text)|secdef=false
+function|core.file_objects_guard()|secdef=false
+function|core.file_storage_used()|secdef=false
 function|core.find_person_by_phone(p_phone text)|secdef=false
 function|core.forbid_mutation()|secdef=false
 function|core.forbid_tenant_change()|secdef=false
@@ -238,6 +250,8 @@ grant|core.employee_branch_assignments|app_migrator:DELETE,INSERT,REFERENCES,SEL
 grant|core.employee_branch_assignments|app_runtime:INSERT,SELECT
 grant|core.employees|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.employees|app_runtime:INSERT,SELECT
+grant|core.file_objects|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.file_objects|app_runtime:INSERT,SELECT
 grant|core.idempotency_keys|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.idempotency_keys|app_runtime:DELETE,INSERT,SELECT,UPDATE
 grant|core.idempotency_keys|platform_admin:SELECT
@@ -335,6 +349,7 @@ policy|core.consent_records.tenant_isolation|ALL roles=app_runtime
 policy|core.departments.tenant_isolation|ALL roles=app_runtime
 policy|core.employee_branch_assignments.tenant_isolation|ALL roles=app_runtime
 policy|core.employees.tenant_isolation|ALL roles=app_runtime
+policy|core.file_objects.tenant_isolation|ALL roles=app_runtime
 policy|core.idempotency_keys.platform_admin_all|ALL roles=platform_admin
 policy|core.idempotency_keys.tenant_isolation|ALL roles=app_runtime
 policy|core.inbox_messages.platform_admin_all|ALL roles=platform_admin
@@ -394,6 +409,7 @@ rls|core.departments|enabled=true forced=true
 rls|core.domain_event_registry|enabled=false forced=false
 rls|core.employee_branch_assignments|enabled=true forced=true
 rls|core.employees|enabled=true forced=true
+rls|core.file_objects|enabled=true forced=true
 rls|core.idempotency_keys|enabled=true forced=true
 rls|core.inbox_messages|enabled=true forced=true
 rls|core.mfa_factors|enabled=true forced=true
@@ -476,6 +492,11 @@ trigger|core.employees.employees_guard|CREATE TRIGGER employees_guard BEFORE INS
 trigger|core.employees.employees_no_delete|CREATE TRIGGER employees_no_delete BEFORE DELETE ON core.employees FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
 trigger|core.employees.employees_tenant_immutable|CREATE TRIGGER employees_tenant_immutable BEFORE UPDATE ON core.employees FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.employees.employees_touch|CREATE TRIGGER employees_touch BEFORE UPDATE ON core.employees FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
+trigger|core.file_objects.file_objects_audit|CREATE TRIGGER file_objects_audit AFTER INSERT OR UPDATE ON core.file_objects FOR EACH ROW EXECUTE FUNCTION core.person_operation_audit('file_object', 'created')
+trigger|core.file_objects.file_objects_guard|CREATE TRIGGER file_objects_guard BEFORE INSERT OR UPDATE ON core.file_objects FOR EACH ROW EXECUTE FUNCTION core.file_objects_guard()
+trigger|core.file_objects.file_objects_no_delete|CREATE TRIGGER file_objects_no_delete BEFORE DELETE ON core.file_objects FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
+trigger|core.file_objects.file_objects_tenant_immutable|CREATE TRIGGER file_objects_tenant_immutable BEFORE UPDATE ON core.file_objects FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.file_objects.file_objects_touch|CREATE TRIGGER file_objects_touch BEFORE UPDATE ON core.file_objects FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.mfa_factors.mfa_factors_tenant_immutable|CREATE TRIGGER mfa_factors_tenant_immutable BEFORE UPDATE ON core.mfa_factors FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.mfa_factors.mfa_factors_touch|CREATE TRIGGER mfa_factors_touch BEFORE UPDATE ON core.mfa_factors FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.mobile_devices.mobile_devices_tenant_immutable|CREATE TRIGGER mobile_devices_tenant_immutable BEFORE UPDATE ON core.mobile_devices FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()

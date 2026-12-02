@@ -70,6 +70,7 @@ model Tenant {
   employees                    Employee[]
   employeeBranchAssignments    EmployeeBranchAssignment[]
   roleAssignmentDepartments    RoleAssignmentDepartment[]
+  fileObjects                  FileObject[]
 
   @@map("tenants")
   @@schema("core")
@@ -936,5 +937,32 @@ model RoleAssignmentDepartment {
 
   @@id([tenantId, assignmentId, departmentId])
   @@map("role_assignment_departments")
+  @@schema("core")
+}
+
+// Phase 1C-7 (migration 0021): file object METADATA only. The database holds no file bytes and picks no storage provider.
+// CHECK constraints, guard triggers, column grants and forced RLS live in SQL (db/migrations/0021_core_file_objects.sql).
+model FileObject {
+  id             String    @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  kind           String
+  status         String    @default("PENDING")
+  objectKey      String    @unique @map("object_key")
+  originalName   String    @map("original_name")
+  contentType    String    @map("content_type")
+  sizeBytes      BigInt    @map("size_bytes")
+  checksumSha256 String?   @map("checksum_sha256")
+  availableAt    DateTime? @map("available_at") @db.Timestamptz(6)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deleteReason   String?   @map("delete_reason")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, kind, status], map: "file_objects_kind_status_idx")
+  @@index([tenantId, createdAt], map: "file_objects_created_idx")
+  @@map("file_objects")
   @@schema("core")
 }
