@@ -26,7 +26,7 @@ These are listed so they are not lost; none is a feature and none is approved by
 
 | ID | Item | Status |
 |---|---|---|
-| D-6 | `btree_gist` in the production PostgreSQL environment | **Open**, until the hosting is decided and the permission verified there (L only locally; CI and production (N)) |
+| D-6 | `btree_gist` in the production PostgreSQL environment | **Open**, until the hosting is decided and the permission verified there (L only locally; CI and production (N)). Evidence line, 2026-12-02: on one managed host (Aiven free plan, PostgreSQL 18.7) `btree_gist` 1.8 installed with the provider admin user and the planned exclusion constraint behaved as expected; GRANT, SECURITY DEFINER and PgBouncer were not tested; this does not prove the production host. See `docs/PROJECT-LOG.md` entry 21:15. |
 | D-16 | Operational versus organisational parent | **Open** (DF-03) |
 | D-17 | One release permission code `resource.hold.release`, assigned to no system role | **Open: needs the owner's explicit confirmation.** The agent's recommendation is not an approval |
 | D-18 | Hold creation as a direct verified-actor INSERT with an ordinary audit event, no second definer function | **Open: needs the owner's explicit confirmation.** The agent's recommendation is not an approval |
