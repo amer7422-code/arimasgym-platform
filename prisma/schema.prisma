@@ -972,6 +972,8 @@ model FileObject {
 
 // 0022 (Phase 1C dose 1C-6): a bookable resource (room, zone, court, pool) of one branch, in a tree (parent_id is immutable).
 // The optional composite foreign key (tenant_id, parent_id) is SQL-only (pinned as a DropForeignKey in db/ci/prisma-diff-allowed.expected).
+// The partial indexes resources_parent_idx and resource_holds_resource_idx are SQL-only too: declaring them made `prisma migrate diff`
+// ask to create them (first CI run, 0a85ac0), so they are not declared here (they stay in the PG-05 inventory).
 model Resource {
   id           String    @id @default(dbgenerated("uuid_v7()")) @db.Uuid
   tenantId     String    @map("tenant_id") @db.Uuid
@@ -993,7 +995,6 @@ model Resource {
   @@unique([tenantId, id])
   @@unique([tenantId, branchId, code])
   @@index([tenantId, branchId, status], map: "resources_branch_idx")
-  @@index([tenantId, parentId], map: "resources_parent_idx")
   @@map("resources")
   @@schema("core")
 }
@@ -1015,7 +1016,6 @@ model ResourceHold {
   resource Resource @relation(fields: [tenantId, resourceId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
 
   @@unique([tenantId, id])
-  @@index([tenantId, resourceId, endsAt], map: "resource_holds_resource_idx")
   @@map("resource_holds")
   @@schema("core")
 }

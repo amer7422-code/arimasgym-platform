@@ -41,6 +41,9 @@ ALTER TABLE "person_unmerge_operations" DROP CONSTRAINT "person_unmerge_operatio
 ALTER TABLE "persons" DROP CONSTRAINT "persons_tenant_id_merged_into_fkey";
 
 -- DropForeignKey
+ALTER TABLE "resources" DROP CONSTRAINT "resources_tenant_id_parent_id_fkey";
+
+-- DropForeignKey
 ALTER TABLE "role_assignments" DROP CONSTRAINT "role_assignments_tenant_id_decided_by_fkey";
 
 -- DropForeignKey
