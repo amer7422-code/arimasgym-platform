@@ -8,7 +8,7 @@
 | Layer | State |
 |---|---|
 | Database doses | 15 of 50 built (1B 9 of 9; 1C 6 of 9: 1C-1 to 1C-5 and 1C-7). 1C-7 awaits review; 1C-6, 1C-8, 1C-9 and all of 1D to 1F not started. |
-| Application services (NestJS), web admin, member app, staff app, GymBridge agent | Not scheduled; nothing exists. The plan says they "follow in later phases". |
+| Application services (NestJS), web admin, member app, staff app, GymBridge agent | Not scheduled. No running service, screen or app exists. Only library code in `src/` (tenant context wrapper, retry policy, actor assertion minting; correction 2026-12-02, see `docs/phase-2/APPLICATION-SERVICES-PLAN.md`). The plan says they "follow in later phases". |
 | Verification | CI gate green on the last built dose (1373 SQL assertions, PgBouncer, PG-05). |
 
 The competitor ships web, member and staff apps today. We have a database foundation only, so on "can a gym use it" we are behind by the entire application layer.

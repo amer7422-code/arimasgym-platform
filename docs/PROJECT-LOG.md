@@ -295,3 +295,10 @@ Decisions and instructions that must survive across sessions. Newest last.
 - **Owner request (21:46):** draw the whole project, say where we stand and what remains, compare with gym-engine.com.
 - **Done:** `docs/ops/COMPETITIVE-GAP-GYM-ENGINE.md`: status (15 of 50 database doses built, application layer 0 of not-yet-scheduled), feature comparison, gaps absent from our plan (white-label member app, Excel or CSV migration tool, campaigns, self-service sign-up, help content), and a proposal for what remains. Competitor pages read: home, integrations, coaching and classes, reports; the others were not read, and marketing copy is not proof of what exists.
 - **Unchanged:** no migration, SQL, test, Prisma or code; 1C-6 and 1C-8 not authorised; D-6, D-16, D-17, D-18, 17a and X/Z/W open; 1C-7 awaiting review; status line (1B) unchanged.
+
+## 2026-12-02 22:45 - Application services plan (documentation only)
+
+- **Owner choice (22:25, by question):** application-services planning, documentation only.
+- **Done:** `docs/phase-2/APPLICATION-SERVICES-PLAN.md`: what exists in `src/` (three library pieces, no running service), principles carried from the database phases, nine proposed foundation components S-1 to S-9, domain services mapped to database doses, client surface order, slices A0 to A4 with exit gates, decisions AP-1 to AP-6 for the owner, risks AR-1 to AR-5. All recommendations are mine, none is a decision.
+- **Correction:** the gap analysis said nothing exists in the application layer; `src/db` and `src/security` hold library code. The row in `docs/ops/COMPETITIVE-GAP-GYM-ENGINE.md` was amended.
+- **Unchanged:** no migration, SQL, test, Prisma or code; no application phase authorised; 1C-6 and 1C-8 not authorised; D-6, D-16, D-17, D-18, 17a and X/Z/W open; M-22 values not confirmed; 1C-7 awaiting review; status line (1B) unchanged.
