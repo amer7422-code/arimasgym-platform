@@ -226,3 +226,10 @@ Decisions and instructions that must survive across sessions. Newest last.
 - **Read from the repository (F):** `security.*` audit rows are accepted only when `current_user = 'app_migrator'` (0017), so the definer function can write the release event without changing that guard or `person_operation_audit()`; all roles are NOBYPASSRLS.
 - **Not verified (N):** the production PostgreSQL host and `btree_gist` permission there or in CI; the Prisma diff for an exclusion constraint. No execution this turn.
 - **Unchanged:** no migration, SQL, test or code; 0001 to 0020 untouched; 0021 not allowed before D-16 and D-6; open items PG-06, PG-07, R-02, R-04, R-05, F-4, F-5 (application half) remain OPEN; Person merge/unmerge not production-enabled; status line unchanged; no 1C-7.
+
+## 2026-12-02 20:35 - Master System Prompt Annex 21 recorded (documentation only)
+
+- **Owner message (20:18):** recommends adding Annex 21 (future-proof architecture and controlled extensibility) to the Master System Prompt, not re-sending "BEGIN PHASE 1A", and continuing 1C-6 review with D-6 open.
+- **Done:** `docs/ops/MASTER-PROMPT-ANNEX-21.md` records the annex and the two-level reference (Master Prompt plus repository execution state). The Master Prompt is not stored in the repository, so this is the repository copy. It changes no phase decision.
+- **Not done, needs the owner's instruction:** a Deferred Feature Register; classifying 1C-6 items under 21.1.
+- **Unchanged:** no migration, SQL, test or code; 0001 to 0020 untouched; 0021 not allowed before D-16 and D-6; open items PG-06, PG-07, R-02, R-04, R-05, F-4, F-5 (application half); Person merge/unmerge not production-enabled; no 1C-7.
