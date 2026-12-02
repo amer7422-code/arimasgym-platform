@@ -1,6 +1,6 @@
 # D-6: verification plan for the production PostgreSQL host (documentation only)
 
-> Written 2026-12-03 after the owner chose to settle D-6 before any 1C-6 authorisation (the owner's recommended order: D-6 first, then X/Z/W in the D13 design, then decide when to authorise 1C-6). **Nothing here has been run.** No host has been named yet, so every check below is NOT RUN. This plan authorises no migration, code, 1C-6, 1C-8, 1C-9 or NestJS.
+> Written 2026-12-03 after the owner chose to settle D-6 before any 1C-6 authorisation (the owner's recommended order: D-6 first, then X/Z/W in the D13 design, then decide when to authorise 1C-6). **Update 2026-12-03 00:50:** on the owner's instruction "نفذ على قاعدة تجريبية" the checks were run on a **local scratch PostgreSQL 16.15 cluster in the agent's sandbox (LOCAL ONLY, not the production host)**. Results are in section 6. No production host has been named, so D-6 stays **OPEN**. This plan authorises no migration, code, 1C-6, 1C-8, 1C-9 or NestJS.
 
 ## 1. What the owner must provide (the only blockers)
 
@@ -43,5 +43,24 @@ Each check records: command, host, version, date, result as pasted output. Label
 1. D-6 as above.
 2. X / Z / W reviewed in the context of the D13 design (needed before release is enabled in 1E, not before 1C-6).
 3. The owner then decides when to give the separate explicit authorisation for 1C-6.
+
+## 6. Results of the run on a local scratch database (2026-12-03, LOCAL ONLY)
+
+Target: PostgreSQL 16.15 (Ubuntu package), a fresh cluster created in the agent sandbox with trust authentication, database `gym_test`, run as the `postgres` OS user. This is the same engine major version as CI. It is **not** a production host, has no managed-service restrictions, and no PgBouncer. The repository tree copied for the run is the one at commit 3b80820 (migrations 0001 to 0021).
+
+| # | Result | Evidence (command output read) |
+|---|---|---|
+| H-1 | **PASS, local only** | `PostgreSQL 16.15`; `btree_gist` available, default version 1.7 |
+| H-2 | **PASS, local only** | `app_migrator` is not superuser, has CREATE on the database; `CREATE EXTENSION btree_gist WITH SCHEMA public` as `app_migrator` succeeded (rolled back), version 1.7. Not proof for a managed host, where extension rights are provider-specific |
+| H-3 | **PASS, local only** | In a rolled-back transaction: overlapping hold on the same resource refused with the exclusion violation; adjacent hold allowed; overlap on another resource allowed; released slot reusable |
+| H-4 | **PASS, local only** | Migrations 0001 to 0021 applied on a fresh database by the repository runner, roles created as designed |
+| H-5 | **PARTIAL, local only** | The six existing SECURITY DEFINER functions are exercised by the suite and pass. The 1C-6 release function does not exist yet, so a new definer function was not created or tested |
+| H-6 | **PASS, local only, direct connection** | `db/run_tests.sh`: **1373 assertions passed, 0 failed** (same count as CI run 46951553919). Not run through PgBouncer here |
+| H-7 | **NOT RUN** | PgBouncer is not installed in the sandbox and package installs are not allowed |
+| H-8 | **PASS, local only** | `pg_dump -Fc` then `pg_restore` into a second database: extension `btree_gist` 1.7 and the exclusion constraint present, and an overlapping insert refused after restore |
+
+**What this does and does not close.** It shows the planned constraint and the repository suite behave on stock PostgreSQL 16.15 with the migrator role. It does **not** close D-6: D-6 closes only when the same checks, including H-7, pass with pasted output on the host the owner names. No managed-host probe was available: the Aiven probe service no longer exists (service list empty on 2026-12-03).
+
+**Environment notes (not product defects):** the first runs failed because root-owned temporary files from earlier sessions (`/tmp/seq_bench.*`, `/tmp/pm_conc`) were not writable by the `postgres` user, and the default system cluster uses peer authentication, which test 52 cannot use. Those stale files were removed or re-owned and the run used a trust-auth scratch cluster on port 5433, the setup the runner expects. After that the suite passed without any change to a migration, test or the runner.
 
 Still open: X/Z/W, M-22a, c, d, e, f, h, the missing-entitlement policy definition, PG-06, PG-07, R-02, R-04, R-05, F-4, F-5 (application half).
