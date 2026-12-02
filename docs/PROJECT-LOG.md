@@ -247,3 +247,9 @@ Decisions and instructions that must survive across sessions. Newest last.
 - **Done:** `docs/phase-1c/PHASE-1C-6-CLASSIFICATION-ADDENDUM-1.md`; one-line pointers added to the classification and the register. A1 capacity column reclassified as an open decision (no Phase 1A document requires it; enforcement stays with D13). A2 DF-04 made conditional on D-16. A3 neutral wording for item 7. A4 D13/D24 release authorisation gap recorded with options X, Z, W (none adopted), tests T1 to T3 (1E) and a gate before release is enabled in a real environment.
 - **Plan consequence:** the `capacity` line in section 3 of the final plan is not adopted until the owner decides.
 - **Unchanged:** no migration, SQL, test, Prisma or code; 0001 to 0020 untouched; 0021 not authorised; D-6, D-16, D-17, D-18 open; open items PG-06, PG-07, R-02, R-04, R-05, F-4, F-5 (application half); Person merge/unmerge not production-enabled.
+
+## 2026-12-02 21:20 - Register rows DF-04 and DF-08 made self-contained (documentation only)
+
+- **Owner-side review (20:33):** the DF-08 and DF-04 rows could be read without the addendum.
+- **Done:** DF-08 now lists its four activation conditions (D13 model, F-5 application half closed, owner choice of X, Z or W, tests T1 to T3) and states release is not enabled in a real environment until all hold. DF-04 now states it is conditional on D-16 (A, B, C outcomes) and is not scheduled.
+- **Unchanged:** no migration, SQL, test, Prisma or code; 0021 not authorised; D-6, D-16, D-17, D-18, 17a and X/Z/W open; classification and register not approved as final.
