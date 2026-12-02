@@ -1,6 +1,8 @@
 # Phase 1C-6 Final Pre-Execution Plan: D24 Resource core (CC-02 / CC-03)
 
-> **Status: PLAN ONLY, for owner review. NO IMPLEMENTATION AUTHORISED.** No migration, SQL, test, Prisma schema, application code or other implementation file exists or is authorised. This document consolidates the first plan, Revision 1, Revision 2 and the owner's decisions of 2026-12-02 20:11; where they differ, **this document governs**. Migration 0021 may not be created until D-16 and D-6 are settled **and** the owner gives a new explicit authorisation. Written by the agent that built 1C-5/1C-5b: unreviewed by anyone independent.
+> **Status: PLAN ONLY, for owner review. NO IMPLEMENTATION AUTHORISED.** No migration, SQL, test, Prisma schema, application code or other implementation file exists or is authorised. This document consolidates the first plan, Revision 1, Revision 2 and the owner's decisions of 2026-12-02 20:11; where they differ, **this document governs**. Written by the agent that built 1C-5/1C-5b: unreviewed by anyone independent.
+>
+> **Update 2026-12-03 (documentation only), after the owner's rulings of 00:17 and the instruction of 00:48:** D-16 is ruled **A**, D-17 **yes**, D-18 **direct insertion**, 17a **defer the capacity column**. Migration number 0021 is no longer available: it was used by 1C-7 (`0021_core_file_objects.sql`, accepted as built). This plan therefore refers to the **next free migration number, 0022 at the time of writing, confirmed again at authorisation**; test files likewise move after 56. **D-6 stays open and X/Z/W stays open. 1C-6 may not start until D-6 is settled and the owner gives a new explicit authorisation.** Where an older line below says 0021 or test 56/57, read this update.
 > **Evidence classes:** (L) executed locally; (F) read from a repository file; (N) not verified.
 
 ## 1. Owner decisions incorporated
@@ -14,8 +16,12 @@
 | D-14 | R3 and one extra SECURITY DEFINER release function, as a documented S05 exception | Conditional approval of the design and exception, **not** of writing the function now; conditions in section 4 |
 | Audit | Ordinary `audit_log` events by triggers for resource changes; hold release as a dedicated `security.*` event in the same transaction; `person_operation_audit()` is **not** replaced again | Section 5 |
 | D-15 | Trusted actor mandatory, fail closed; `assume_actor` in tests proves nothing about production identity | Section 5.3 |
-| D-16 | **Unresolved**: operational versus organisational parent | Section 2, needs the owner's ruling |
-| D-6 | Conditional on the production PostgreSQL host and verified extension permission | Section 8, **host still unanswered** |
+| D-16 | **Ruled A by the owner, 2026-12-03 00:17**: all ancestors must be ACTIVE for a child hold | Section 2, adopted |
+| D-17 | **Ruled yes, 2026-12-03 00:17**: add `resource.hold.release`, assigned to no default system role | Section 4, adopted |
+| D-18 | **Ruled, 2026-12-03 00:17**: direct insertion under a verified trusted actor identity, standard audit triggers, **no additional SECURITY DEFINER function** | Section 5, adopted |
+| 17a | **Ruled defer, 2026-12-03 00:17**: the capacity column moves to D13 in 1E, through a later forward-only migration if required | Section 3: `capacity` removed from 1C-6 |
+| D-6 | Conditional on the production PostgreSQL host and verified extension permission | Section 8, **still open**; owner postponed the host check (00:42); plan in `docs/ops/D6-HOST-VERIFICATION-PLAN.md` |
+| X / Z / W | Release enforcement between D13 and D24 | **Open**, no ruling; not needed before 1C-6, needed before release is enabled in 1E |
 
 Also standing: no 24 h maximum (withdrawn), no past-date rejection (withdrawn), past-dated and imported holds are not blocked by the database.
 
@@ -37,7 +43,7 @@ Also standing: no 24 h maximum (withdrawn), no past-date rejection (withdrawn), 
 | Risk | a deactivated grouping also blocks its courts (restrictive, easy to see and fix) | a lane can be held while its pool is closed (silent, caught only by D13 in 1E) | scope grows; needs a documented requirement that does not exist yet |
 | Later change | can be **relaxed** with a flag without invalidating existing holds | can be **tightened** only by auditing holds already taken | n/a |
 
-**Recommendation: A.** Restrict first, because loosening later is safe and tightening later is not; it needs no new column; it matches the glossary. Organisational-only groupings, when a requirement documents them, become a flag in a later dose (C). **Needs the owner's ruling.**
+**Recommendation was A, and the owner ruled A (2026-12-03 00:17).** Restrict first, because loosening later is safe and tightening later is not; it needs no new column; it matches the glossary. Organisational-only groupings, when a requirement documents them, become a flag in a later dose (C). The rules below are therefore the plan, not a proposal.
 
 **Rules under A, with their invariant:**
 - **INV-H:** every ACTIVE hold with `ends_at > now()` belongs to a resource that is ACTIVE and whose ancestors are all ACTIVE. Holds already in the past are history and exempt.
@@ -50,7 +56,7 @@ Also standing: no 24 h maximum (withdrawn), no past-date rejection (withdrawn), 
 
 Schema `core`, tenant tables: `tenant_id` first column, composite foreign keys, `uuid_v7` keys, text + CHECK enums, `timestamptz`, FORCE RLS with `tenant_isolation` and `platform_admin_all`, no DELETE. All roles are `NOBYPASSRLS` (F, `0001_roles.sql`), so FORCE RLS binds the definer function too.
 
-- **`core.resources`:** `branch_id` NOT NULL; `parent_id` nullable (composite self FK, same branch, no cycle, **no depth cap**); `resource_type` in ROOM, ZONE, COURT, POOL, OTHER (no LOCKER, M-14); `code` unique per branch; `name_ar`/`name_en`; `capacity` >= 1, **descriptive only, not a guarantee**; `status` in ACTIVE, INACTIVE, ARCHIVED; `archived_at`; timestamps. `tenant_id`, `branch_id`, `parent_id` and `code` immutable after insert.
+- **`core.resources`:** `branch_id` NOT NULL; `parent_id` nullable (composite self FK, same branch, no cycle, **no depth cap**); `resource_type` in ROOM, ZONE, COURT, POOL, OTHER (no LOCKER, M-14); `code` unique per branch; `name_ar`/`name_en`; **no `capacity` column (17a, ruled defer: it comes with D13 in 1E through a later forward-only migration if required)**; `status` in ACTIVE, INACTIVE, ARCHIVED; `archived_at`; timestamps. `tenant_id`, `branch_id`, `parent_id` and `code` immutable after insert.
 - **`core.resource_holds`:** `resource_id` (composite FK); `starts_at`, `ends_at`; `status` in ACTIVE, RELEASED; `released_at`; `release_reason`; timestamps. CHECKs: `ends_at > starts_at`, both finite, release fields set together and only for RELEASED. **`EXCLUDE USING gist (resource_id WITH =, tstzrange(starts_at, ends_at, '[)') WITH &&) WHERE (status = 'ACTIVE')`**. No owner, holder, Person, `created_by` or `supersedes_hold_id` column.
 - **Out of scope:** equipment, maintenance, closures (1E-11), lockers, towels, rentals, class scheduling, bookings, booking rules, opening hours, recurrence, hold expiry, any endpoint or UI, any Person or User link.
 - **Person registry:** neither table references Person. No registry row, no new MERGE_BLOCKING table, PR-2 expects no new soft-reference line (every uuid column has a foreign key). `core.employees` stays MERGE_BLOCKING; Person merge/unmerge stays NOT PRODUCTION-ENABLED.
@@ -65,7 +71,7 @@ Schema `core`, tenant tables: `tenant_id` first column, composite foreign keys, 
 - **No tenant or branch bypass:** every statement is bound to `core.current_tenant_id()`, the function takes no tenant argument, FORCE RLS still applies to its owner (NOBYPASSRLS), and the branch permission check uses the existing `core.has_permission(user, code, branch)` (F, `0007`).
 - **1E:** D13 verifies the hold-to-session association and the actor's permission, then calls this function; once that exists, `EXECUTE` is revoked from `app_runtime` for the D24 function and D13's wrapper becomes the only caller. Until then any verified actor with the permission can release any hold of the tenant in that branch (limit, section 12).
 
-**D-17 (new, needs the owner's ruling): a release permission.** The owner's condition "do not bypass branch permissions" is only meaningful if a permission exists. Today none does (Revision 2 agreed no codes in 1C-6 for resources). Recommendation: **add exactly one code, `resource.hold.release`**, seeded in the catalogue (precedent: `0013` added `person.merge`), assigned to **no system role** in 1C-6 (tenants assign it through role administration). Consequences: the catalogue-count tests change by one; the function is uncallable until a role holds the code, which matches the fact that no issuer exists. If the owner refuses, the function enforces tenant and verified actor only, and the branch gap is stated as open.
+**D-17 (ruled yes by the owner, 2026-12-03 00:17; the text below is the adopted design): a release permission.** The owner's condition "do not bypass branch permissions" is only meaningful if a permission exists. Today none does (Revision 2 agreed no codes in 1C-6 for resources). Recommendation: **add exactly one code, `resource.hold.release`**, seeded in the catalogue (precedent: `0013` added `person.merge`), assigned to **no system role** in 1C-6 (tenants assign it through role administration). Consequences: the catalogue-count tests change by one; the function is uncallable until a role holds the code, which matches the fact that no issuer exists. If the owner refuses, the function enforces tenant and verified actor only, and the branch gap is stated as open.
 
 ## 5. Audit
 
@@ -74,7 +80,7 @@ Schema `core`, tenant tables: `tenant_id` first column, composite foreign keys, 
 3. **D-15 and the test/production split:** hold creation, hold release and resource create/update/status changes all require a verified actor and fail closed when `core.current_actor_id()` is null; only `app_migrator` (maintenance and migrations) is exempt, and that exemption is stated. Tests use `core.assume_actor` with a test key, as the existing suites do. An `actor_id` taken from a request is never trusted, and `assume_actor` passing proves nothing about the production issuer, which does not exist (F-5 application half open, `ACTOR-TRUST-BOUNDARY.md` limit 7). **Resource operations are not enabled in a real environment before the issuer exists and the needed part of F-5 is closed.**
 4. `core.person_operation_audit()` is not touched, and no third replacement is made.
 
-**D-18 (new, flagged, small):** hold creation is a direct runtime `INSERT` with a verified actor and an ordinary audit event, not a second definer function. Recommendation: accept for 1C-6 (no further S05 exception); D13 wraps creation in 1E. Risk named: a runtime session of the tenant can claim slots (denial of a slot, not release of someone else's hold).
+**D-18 (ruled by the owner, 2026-12-03 00:17: direct insertion under a verified trusted actor identity with standard audit triggers, no additional SECURITY DEFINER function):** hold creation is a direct runtime `INSERT` with a verified actor and an ordinary audit event, not a second definer function. No further S05 exception; D13 wraps creation in 1E. Risk named: a runtime session of the tenant can claim slots (denial of a slot, not release of someone else's hold).
 
 ## 6. Lock protocols (exact), to be proven by real multi-session tests
 
@@ -90,19 +96,20 @@ All code paths take locks **resource row first, then holds**, shares before excl
 
 | Area | Planned change |
 |---|---|
-| Migration | **exactly one**, `db/migrations/0021_core_resource_core.sql`: `btree_gist` (in `public`), both tables, guards, RLS, grants, triggers, the release function, the one permission code (if D-17 approved). 0001 to 0020 byte-for-byte |
-| Single-session tests | `db/tests/56_resource_core.sql`, IDs `RC-*` |
-| Multi-session tests | `db/tests/57_resource_overlap_concurrency.sh`, IDs `RO-*`, `RH-*`, `RS-*`, `RR-*`, direct connection (`ADMIN_PORT`), pattern of test 55 |
+| Migration | **exactly one**, `db/migrations/<next free number, 0022 at the time of writing>_core_resource_core.sql`: `btree_gist` (in `public`), both tables (no capacity column), guards, RLS, grants, triggers, the release function, the one permission code `resource.hold.release` (D-17 ruled yes). 0001 to 0021 byte-for-byte |
+| Single-session tests | `db/tests/57_resource_core.sql` (56 is taken by 1C-7), IDs `RC-*` |
+| Multi-session tests | `db/tests/58_resource_overlap_concurrency.sh`, IDs `RO-*`, `RH-*`, `RS-*`, `RR-*`, direct connection (`ADMIN_PORT`), pattern of test 55 |
 | Existing test files adjusted | S05 (six to seven definer functions, owner and `search_path` checks kept), permission-catalogue count tests, S03 allow-list if any new table needs it; each change listed in the report |
 | PG-05 | `unmodelled_inventory.sql`: new kind `exclusion` from `pg_constraint` with `contype = 'x'` and `pg_get_constraintdef(oid)` (name and exact definition pinned), the GiST index stays as its own pinned line; `unmodelled-objects.expected`, `unmodelled-coverage.map`, `sql-authoritative-constraints.expected` |
 | Prisma | models `Resource`, `ResourceHold` for typed access only; no Prisma migration; the exclusion constraint has no schema representation; the Prisma diff is **observed in the first CI run**, each line then read and explained before `prisma-diff-allowed.expected` is extended. **No compatibility claimed before that run** (N) |
-| Runner | `db/run_tests.sh` prints a per-file summary and the per-assertion lines of tests 56 and 57; new `db/ci/required-test-ids.expected` fails CI if a required ID is absent from any run |
-| Docs | `docs/phase-1c/RESOURCE-CORE.md` (includes the S05 exception record and the capacity statement), `PROJECT-LOG.md`, `ACCEPTANCE-GATE.md`, ADR-24 status fix |
+| Runner | `db/run_tests.sh` prints a per-file summary and the per-assertion lines of the two new 1C-6 tests (57 and 58); new `db/ci/required-test-ids.expected` fails CI if a required ID is absent from any run |
+| Docs | `docs/phase-1c/RESOURCE-CORE.md` (includes the S05 exception record and the statement that capacity is deferred to D13), `PROJECT-LOG.md`, `ACCEPTANCE-GATE.md`, ADR-24 status fix |
 
 ## 8. D-6: `btree_gist` and the production host
 
 - **Evidence now (L):** locally the non-superuser `app_migrator` created `btree_gist` (rolled-back transaction); installed in `public` it adds no function to `core`; the overlap, adjacency, other-resource and released-slot behaviours were observed.
 - **Not verified (N):** the CI service container, and the production host.
+- **Status 2026-12-03:** still open. One probe on a throwaway Aiven free-plan service (PostgreSQL 18.7) installed `btree_gist` and showed the overlap behaviour; GRANT, SECURITY DEFINER and PgBouncer were not tested there, and it is not the production host. The owner postponed the host check (00:42). The checks H-1 to H-8 are written in `docs/ops/D6-HOST-VERIFICATION-PLAN.md`, all NOT RUN.
 - **Open question for the owner:** is production PostgreSQL a server you run yourself (a VPS) or a managed cloud service, and which provider? Managed services restrict extensions for non-superusers; `btree_gist` is commonly allowed, but that is general knowledge, not verified here.
 - **Procedure:** the first CI run of the migration is the CI proof. If the extension cannot be installed there, work stops and is reported; nothing is merged on the assumption that it works. **D-6 stays conditional until the host is known and extension permission is verified there.**
 
@@ -112,7 +119,7 @@ All code paths take locks **resource row first, then holds**, shares before excl
 - **Hierarchy (`RH-*`):** opposing parent updates (A under B, B under A) and a three-resource ring: exactly one commits, no cycle remains; parent hold then child hold, child then parent, two children: all succeed (documented independence); hold on a child with an inactive middle ancestor refused; ancestor deactivation with a child's future hold refused; both orderings of child hold insert versus ancestor deactivation; reparent into a non-ACTIVE chain refused when holds exist.
 - **Status (`RS-*`):** hold insert versus deactivate, and versus archive, **both orderings** in two sessions, re-check after the lock; two simultaneous status changes; behaviour with future versus past ACTIVE holds.
 - **Release (`RR-*`):** runtime has no direct UPDATE (privilege error); a direct UPDATE as any other role is rejected by the guard; ACTIVE to RELEASED only, no reactivation, no second release; no verified actor refuses; wrong tenant cannot see or release; a caller without the release permission in the resource's branch refused; `security.resource_hold.release` row has every required field; **induced audit failure rolls the release back (RR-9)**; reschedule atomicity with an induced `23P01`; two sessions releasing the same hold: one succeeds, one gets the already-released error.
-- **Structure and security:** S05 pin with the seventh function (owner, `search_path`, no dynamic SQL, EXECUTE only to `app_runtime`); no other new definer function; RLS forced on both tables; cross-tenant read and write denied; `capacity` descriptive only (no constraint uses it).
+- **Structure and security:** S05 pin with the seventh function (owner, `search_path`, no dynamic SQL, EXECUTE only to `app_runtime`); no other new definer function; RLS forced on both tables; cross-tenant read and write denied; `core.resources` has no `capacity` column (17a); the permission catalogue gains exactly `resource.hold.release` and no system role holds it.
 
 ## 10. CI evidence required before any acceptance claim
 
@@ -120,7 +127,7 @@ Direct, pool-1 and pool-2 reported **separately**, each with the run id and the 
 
 ## 11. Acceptance criteria
 
-1. Exactly one new migration; 0001 to 0020 byte-identical (`git diff --name-status`).
+1. Exactly one new migration; 0001 to 0021 byte-identical (`git diff --name-status`).
 2. Overlapping ACTIVE holds on one resource never both commit under real simultaneous sessions; adjacency, other resources, other tenants and released slots behave as in section 9.
 3. INV-H holds under every tested ordering; both orderings of hold insert versus status change pass, with re-check after the lock.
 4. No cycle can be created by opposing concurrent parent changes.
@@ -141,12 +148,12 @@ Direct, pool-1 and pool-2 reported **separately**, each with the run id and the 
 
 ## 13. Still needed from the owner before authorisation
 
-1. **D-16:** option A, B or C (recommendation A).
-2. **D-6:** the production PostgreSQL host (VPS or managed service, and which).
-3. **D-17:** one release permission code, `resource.hold.release`, unassigned to system roles (recommendation yes).
-4. **D-18:** hold creation as a direct verified-actor INSERT (recommendation yes).
-5. The formal authorisation to write 0021 and its tests, **after** items 1 and 2 are settled.
+Settled by the owner on 2026-12-03 00:17: D-16 (A), D-17 (yes), D-18 (direct insertion), 17a (defer). Still needed:
+
+1. **D-6:** the production PostgreSQL host (VPS or managed service, and which), region, version, and the checks of `docs/ops/D6-HOST-VERIFICATION-PLAN.md` run on it.
+2. The formal, separate authorisation to write the 1C-6 migration and its tests, **after** item 1 is settled. The migration number is confirmed then.
+3. X/Z/W is **not** needed before 1C-6; it is needed before release is enabled in 1E.
 
 ## 14. Unchanged
 
-Migrations 0001 to 0020; no 0021; no tests, SQL, Prisma schema or code. Open: PG-06, PG-07 (F-1 to F-3), R-02, R-04, R-05, F-4, F-5 (application half). Person merge/unmerge NOT PRODUCTION-ENABLED; `core.employees` (any status) MERGE_BLOCKING. Independent review of 1C-5b not evidenced. Status line "PHASE 1B — DATABASE BASELINE VERIFIED / CONNECTION-POOL COMPATIBILITY PENDING". No 1C-7.
+Migrations 0001 to 0021 (0021 is 1C-7); no 1C-6 migration; no 1C-6 tests, SQL, Prisma schema or code. Open: PG-06, PG-07 (F-1 to F-3), R-02, R-04, R-05, F-4, F-5 (application half). Person merge/unmerge NOT PRODUCTION-ENABLED; `core.employees` (any status) MERGE_BLOCKING. Independent review of 1C-5b not evidenced. Status line "PHASE 1B — DATABASE BASELINE VERIFIED / CONNECTION-POOL COMPATIBILITY PENDING". No 1C-7.
