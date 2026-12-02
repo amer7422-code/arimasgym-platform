@@ -99,8 +99,9 @@ When a table mixes classes (for example open and closed bookings), the table is 
 * The versioned consent-purpose catalogue (purposes are still free text with a format check). **Deferred**, same section.
 * The corrective workflow for an unmerge that was REJECTED. A rejected unmerge keeps the evidence (blocked reason, audit row) and changes nothing;
   fixing it needs a separately authorised workflow, and none was built. Financial and clinical history is never rewritten to make an unmerge possible.
-* Authentication of the caller of `core.set_actor`: the database trusts the application to set the actor. **F-5 stays open**; the exact trust
-  boundary is in `docs/phase-1c/ACTOR-TRUST-BOUNDARY.md`.
+* Authentication of the actor: since migration 0017 the actor comes from a signed, one-time, tenant-bound assertion verified in the database
+  (`core.assume_actor`; `core.set_actor` no longer exists). The identity issuer that authenticates real people does not exist yet. **F-5 stays
+  open**; the exact trust boundary is in `docs/phase-1c/ACTOR-TRUST-BOUNDARY.md`.
 
 ## Runtime protection of the registry (proven, not assumed)
 
