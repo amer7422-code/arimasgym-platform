@@ -317,3 +317,11 @@ Decisions and instructions that must survive across sessions. Newest last.
 - **Limit of the acceptance:** it rests on the author's own CI run; no independent review of 1C-7 is evidenced.
 - **Unchanged:** no migration, SQL, test, Prisma or code; PG-06, PG-07, R-02, R-04, R-05, F-4 and the application half of F-5 open; status line (1B) unchanged.
 - **Unchanged:** no migration, SQL, test, Prisma or code; no application phase authorised; 1C-6 and 1C-8 not authorised; D-6, D-16, D-17, D-18, 17a and X/Z/W open; M-22 values not confirmed; 1C-7 awaiting review; status line (1B) unchanged.
+
+## 2026-12-03 00:17 - Owner rulings on M-22b, M-22g, missing entitlement, D-16, D-17, D-18, 17a (documentation only)
+
+- **Owner rulings (00:17), recorded as written in `docs/ops/OWNER-DECISION-PACK-1C7.md` Part 4:** M-22b keep MiB (5 MiB images, 10 MiB PDF), no migration; M-22g keep the implemented hard rejection over quota, no warning-only; missing entitlement: keep the implemented 1C-7 behaviour for now (no entitlement means no cap), explicitly not approval of unlimited storage as a permanent policy; D-16 option A (all ancestors ACTIVE); D-17 yes, `resource.hold.release` assigned to no default system role; D-18 direct insertion under a verified trusted actor with standard audit triggers, no additional SECURITY DEFINER function; 17a defer the capacity column to D13 in 1E.
+- **Effect on built work:** none. M-22b, M-22g and the missing-entitlement behaviour equal 0021 as built. D-16, D-17, D-18 and 17a bind 1C-6 only when it is authorised.
+- **Owed by the owner before the missing-entitlement policy can change:** entitlement provisioning, package quotas, and the missing-entitlement policy. Plan sizes are UNKNOWN.
+- **Still open per the owner:** D-6, X/Z/W, M-22a, M-22c, M-22d, M-22e, M-22f, M-22h.
+- **Unchanged:** no migration, SQL, test, Prisma, CI or code; migration 0021 and FO-05 untouched; 1C-7 stays accepted as built; 1C-6, 1C-8, 1C-9 and NestJS P0 not started and not authorised; PG-06, PG-07, R-02, R-04, R-05, F-4 and the application half of F-5 open; status line (1B) unchanged.

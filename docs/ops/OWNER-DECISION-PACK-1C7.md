@@ -1,6 +1,6 @@
 # Owner decision pack: 1C-7 and the open decisions (documentation only)
 
-> Written 2026-12-02 on the owner instruction "present a concise, self-contained summary of 1C-7 ... and the exact decision options for D-6, D-16, D-17, D-18, 17a and X/Z/W". Every "recommendation" is mine and approves nothing. Nothing here authorises 1C-6, 1C-8, NestJS or any code. Sources: `docs/phase-1c/PHASE-1C-7-REQUIREMENTS-PREP.md`, `db/migrations/0021_core_file_objects.sql`, `docs/PROJECT-LOG.md`, `docs/phase-1c/PHASE-1C-6-FINAL-PREEXECUTION-PLAN.md`, `docs/phase-1c/PHASE-1C-6-CLASSIFICATION-ADDENDUM-1.md`, `docs/ops/DEFERRED-FEATURES-REGISTER.md`.
+> **Owner rulings of 2026-12-03 00:17 are recorded in Part 4 (M-22b, M-22g, missing entitlement, D-16, D-17, D-18, 17a). They authorise no implementation.** Written 2026-12-02 on the owner instruction "present a concise, self-contained summary of 1C-7 ... and the exact decision options for D-6, D-16, D-17, D-18, 17a and X/Z/W". Every "recommendation" is mine and approves nothing. Nothing here authorises 1C-6, 1C-8, NestJS or any code. Sources: `docs/phase-1c/PHASE-1C-7-REQUIREMENTS-PREP.md`, `db/migrations/0021_core_file_objects.sql`, `docs/PROJECT-LOG.md`, `docs/phase-1c/PHASE-1C-6-FINAL-PREEXECUTION-PLAN.md`, `docs/phase-1c/PHASE-1C-6-CLASSIFICATION-ADDENDUM-1.md`, `docs/ops/DEFERRED-FEATURES-REGISTER.md`.
 
 ## Part 1. What 1C-7 delivered
 
@@ -77,3 +77,31 @@ My recommendation: **X**. Tests T1 to T3 (direct call refused, D13 path only, no
 5. A separate explicit authorisation to write 1C-6 after items 2 to 4 are settled. I will not start it on these answers alone.
 
 Open and unchanged: PG-06, PG-07, R-02, R-04, R-05, F-4, F-5 (application half); independent review of 1C-5b not evidenced; person merge and unmerge not production-enabled.
+
+## Part 4. Owner rulings recorded (2026-12-03 00:17, Africa/Cairo)
+
+Source: the owner message headed "OWNER RULINGS - INITIAL DECISIONS (NO IMPLEMENTATION AUTHORIZATION)". The rulings below are the owner's, recorded as written. Parts 1 to 3 above are kept as they were when written; where a table row there says "not confirmed" or "open", this Part supersedes it for the items listed here.
+
+| Item | Owner ruling | Effect on built work |
+|---|---|---|
+| M-22b limits | Keep the existing MiB limits: 5 MiB (5,242,880 bytes) for supported images, 10 MiB (10,485,760 bytes) for PDF. No migration authorised. | None. Matches 0021 as built. |
+| M-22g quota | Keep the implemented hard rejection when the normal storage quota is exceeded. Do not replace it with warning-only behaviour. | None. Matches 0021 as built (over quota raises an exception). |
+| Missing entitlement | Preserve the implemented 1C-7 behaviour for now (no `files.storage_bytes` entitlement means no cap). The owner states this is **not** approval of unlimited storage as a permanent SaaS policy. | None now. Before any future change, three things must be defined: entitlement provisioning, package quotas, and the missing-entitlement policy. |
+| D-16 | Option A: every ancestor must be ACTIVE for a hold on a child resource to be allowed. | Applies to 1C-6 when authorised. Not built. |
+| D-17 | Yes: add the dedicated permission `resource.hold.release`, assigned to no default system role. | Applies to 1C-6 when authorised. Not built. |
+| D-18 | Direct insertion under a verified trusted actor identity with the standard audit triggers. No additional SECURITY DEFINER function. | Applies to 1C-6 when authorised. Not built. |
+| 17a | Defer the resource capacity column to D13 in 1E, through a later forward-only migration if required. | The capacity line is not in 0021 of 1C-6. |
+
+**Not an implementation authorisation.** The owner states these are decisions, not authorisation to implement.
+- Migration 0021 and every existing migration stay unmodified; no corrective migration; FO-05 tests unchanged.
+- 1C-7 stays accepted as built (acceptance of 2026-12-02 23:56 unchanged).
+- 1C-6, 1C-8, 1C-9 and NestJS P0 are not started and not authorised.
+
+**Still open, as the owner directed:**
+- D-6 (production host, region, PostgreSQL version; `btree_gist` verified on that host).
+- X / Z / W (release enforcement between D13 and D24).
+- M-22a (storage provider), M-22c (kinds), M-22d (links to owners), M-22e (lifecycle, retention, legal hold), M-22f (signed URL life), M-22h (who may read, `file.*` code).
+
+**Follow-on definition owed by the owner before the missing-entitlement policy can change (open, no date):** entitlement provisioning for new tenants, package quotas per plan, and what a tenant without an entitlement row may do. Plan sizes are UNKNOWN in the repository today.
+
+**What these rulings do not say (not inferred):** whether 1C-6 may start once D-6 is closed, or in what order; that needs a separate explicit authorisation, as in Part 3 item 5.
