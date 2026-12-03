@@ -11,11 +11,11 @@ pinned in CI, and never "fixed" by editing or dropping the constraint.
 Prisma Client reads and writes the tables normally. Prisma never creates, drops or alters these objects, because this project does not use
 `prisma migrate`. `db/migrate.sh` applies the SQL files and is the only schema writer.
 
-## Gap 1: optional composite foreign keys (18 in the schema)
+## Gap 1: optional composite foreign keys (21 in the schema)
 
 A composite foreign key `(tenant_id, x)` where `x` is nullable cannot be represented as a Prisma relation next to the required
 `tenant` relation that shares the `tenant_id` column. `prisma migrate diff` therefore reports each one as a `DropForeignKey`.
-Those 18 entries are pinned in `db/ci/prisma-diff-allowed.expected`; **any other difference fails PG-05**.
+Those 21 entries are pinned in `db/ci/prisma-diff-allowed.expected`; **any other difference fails PG-05**.
 The FK stays in PostgreSQL and is enforced there (a user, merge record or survivor of another tenant is refused: tests PM-16a to PM-16j).
 
 | Table | Constraint | Definition | Why it is optional |
@@ -38,13 +38,16 @@ The FK stays in PostgreSQL and is enforced there (a user, merge record or surviv
 | `role_assignments` | `role_assignments_tenant_id_decided_by_fkey` | `(tenant_id, decided_by) REFERENCES core.users(tenant_id, id)` | empty until a decision is taken |
 | `role_assignments` | `role_assignments_tenant_id_revoked_by_fkey` | `(tenant_id, revoked_by) REFERENCES core.users(tenant_id, id)` | empty unless revoked |
 | `sessions` | `sessions_tenant_id_device_id_fkey` | `(tenant_id, device_id) REFERENCES core.mobile_devices(tenant_id, id)` | a session may have no registered device |
+| `trainer_certifications` | `trainer_certifications_tenant_id_evidence_file_id_fkey` | `(tenant_id, evidence_file_id) REFERENCES core.file_objects(tenant_id, id)` | the evidence file of a certification is optional (1C-8) |
+| `trainer_certifications` | `trainer_certifications_tenant_id_verified_by_actor_fkey` | `(tenant_id, verified_by_actor) REFERENCES core.users(tenant_id, id)` | empty until the certification is verified (1C-8) |
+| `trainer_profiles` | `trainer_profiles_tenant_id_photo_file_id_fkey` | `(tenant_id, photo_file_id) REFERENCES core.file_objects(tenant_id, id)` | the photo of a trainer profile is optional (1C-8) |
 
 The four optional composite keys of `person_merge_operations` (approved_by, executed_by, merge_id, reversed_by), the three of
 `person_unmerge_operations` (approved_by, executed_by, rejected_by) and `persons.merged_into` are the ones added by Phase 1C-4.
 The four of `departments` (branch_id, parent_id) and `employees` (department_id, position_id) were added by Phase 1C-5 (migration 0018).
 In Prisma these four columns are plain optional `String?` fields with no relation; the required relations of the same tables (tenant, person, primary branch) are modelled.
 
-## Gap 2: partial unique indexes (12 in the schema)
+## Gap 2: partial unique indexes (14 in the schema)
 
 A unique index with a `WHERE` clause cannot be written in `schema.prisma`, and `prisma migrate diff` does not report it in either direction.
 They exist only in SQL. Prisma's `@@unique` on the same columns would be a *different, stricter* constraint and must not be added.
@@ -61,6 +64,8 @@ They exist only in SQL. Prisma's `@@unique` on the same columns would be a *diff
 | `persons` | `persons_tenant_phone_active_uq` | one ACTIVE person per phone number and tenant |
 | `role_assignments` | `role_assignments_live_tenant_uq` | one live role assignment per user, role and tenant |
 | `tenant_subscriptions` | `tenant_subscriptions_live_uq` | one live subscription per tenant |
+| `trainer_profiles` | `trainer_profiles_one_live_per_employee_uq` | one profile that is not ARCHIVED per employee; an ARCHIVED profile stays as history (1C-8) |
+| `trainer_specialties` | `trainer_specialties_one_active_uq` | one ACTIVE link per trainer profile and specialty; a REMOVED link stays as history (1C-8) |
 | `users` | `users_tenant_email_uq` | one email per tenant among users that have one |
 | `users` | `users_tenant_phone_uq` | one phone per tenant among users that have one |
 

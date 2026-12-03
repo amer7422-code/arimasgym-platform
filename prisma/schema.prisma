@@ -73,6 +73,10 @@ model Tenant {
   fileObjects                  FileObject[]
   resources                    Resource[]
   resourceHolds                ResourceHold[]
+  trainerProfiles              TrainerProfile[]
+  specialties                  Specialty[]
+  trainerSpecialties           TrainerSpecialty[]
+  trainerCertifications        TrainerCertification[]
 
   @@map("tenants")
   @@schema("core")
@@ -897,6 +901,7 @@ model Employee {
   person            Person                     @relation(fields: [tenantId, personId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   primaryBranch     Branch                     @relation(fields: [tenantId, primaryBranchId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   branchAssignments EmployeeBranchAssignment[]
+  trainerProfiles   TrainerProfile[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, employeeNo])
@@ -1017,5 +1022,106 @@ model ResourceHold {
 
   @@unique([tenantId, id])
   @@map("resource_holds")
+  @@schema("core")
+}
+
+// 0023 (Phase 1C dose 1C-8): the trainer PROFILE of one employee (no person_id; branches come from the employee). Guards, CHECKs, audit and forced RLS live in SQL.
+// SQL-only (not declared here, same lesson as 0022): the partial unique index trainer_profiles_one_live_per_employee_uq, the partial index
+// trainer_profiles_photo_idx, and the OPTIONAL composite foreign key (tenant_id, photo_file_id) (pinned as a DropForeignKey in db/ci/prisma-diff-allowed.expected).
+model TrainerProfile {
+  id            String    @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  employeeId    String    @map("employee_id") @db.Uuid
+  displayNameAr String?   @map("display_name_ar")
+  displayNameEn String?   @map("display_name_en")
+  bioAr         String?   @map("bio_ar")
+  bioEn         String?   @map("bio_en")
+  photoFileId   String?   @map("photo_file_id") @db.Uuid
+  memberVisible Boolean   @default(false) @map("member_visible")
+  status        String    @default("ACTIVE")
+  archivedAt    DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  tenant         Tenant                 @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  employee       Employee               @relation(fields: [tenantId, employeeId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  specialties    TrainerSpecialty[]
+  certifications TrainerCertification[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, employeeId], map: "trainer_profiles_employee_idx")
+  @@map("trainer_profiles")
+  @@schema("core")
+}
+
+// 0023: the tenant's own specialty catalogue (a code per tenant; names in Arabic and/or English).
+model Specialty {
+  id         String    @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  code       String
+  nameAr     String?   @map("name_ar")
+  nameEn     String?   @map("name_en")
+  status     String    @default("ACTIVE")
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  tenant   Tenant             @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  trainers TrainerSpecialty[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@map("specialties")
+  @@schema("core")
+}
+
+// 0023: a link trainer profile <-> specialty. The partial unique index trainer_specialties_one_active_uq is SQL-only.
+model TrainerSpecialty {
+  id          String    @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  profileId   String    @map("profile_id") @db.Uuid
+  specialtyId String    @map("specialty_id") @db.Uuid
+  status      String    @default("ACTIVE")
+  removedAt   DateTime? @map("removed_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  tenant    Tenant         @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  profile   TrainerProfile @relation(fields: [tenantId, profileId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  specialty Specialty      @relation(fields: [tenantId, specialtyId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, specialtyId], map: "trainer_specialties_specialty_idx")
+  @@map("trainer_specialties")
+  @@schema("core")
+}
+
+// 0023: a certification of a trainer (UNVERIFIED -> VERIFIED by a verified actor, or REVOKED). Expiry is derived, never stored as a status.
+// SQL-only: the partial indexes trainer_certifications_evidence_idx and trainer_certifications_actor_idx, and the OPTIONAL composite foreign keys
+// (tenant_id, evidence_file_id) and (tenant_id, verified_by_actor) (pinned as DropForeignKey in db/ci/prisma-diff-allowed.expected).
+model TrainerCertification {
+  id              String    @id @default(dbgenerated("uuid_v7()")) @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  profileId       String    @map("profile_id") @db.Uuid
+  title           String
+  issuer          String
+  certificateNo   String?   @map("certificate_no")
+  issuedOn        DateTime  @map("issued_on") @db.Date
+  expiresOn       DateTime? @map("expires_on") @db.Date
+  evidenceFileId  String?   @map("evidence_file_id") @db.Uuid
+  status          String    @default("UNVERIFIED")
+  verifiedAt      DateTime? @map("verified_at") @db.Timestamptz(6)
+  verifiedByActor String?   @map("verified_by_actor") @db.Uuid
+  revokedAt       DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedReason   String?   @map("revoked_reason")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  tenant   Tenant         @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  profile  TrainerProfile @relation(fields: [tenantId, profileId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, profileId], map: "trainer_certifications_profile_idx")
+  @@map("trainer_certifications")
   @@schema("core")
 }

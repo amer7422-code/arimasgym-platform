@@ -140,6 +140,11 @@ check|core.sessions.sessions_device_member_check|CHECK (((principal_type = 'MEMB
 check|core.sessions.sessions_principal_type_check|CHECK ((principal_type = ANY (ARRAY['STAFF'::text, 'MEMBER'::text])))
 check|core.sessions.sessions_revoked_check|CHECK (((revoked_at IS NULL) = (revoked_reason IS NULL)))
 check|core.sessions.sessions_revoked_reason_check|CHECK (((revoked_reason IS NULL) OR (revoked_reason = ANY (ARRAY['LOGOUT'::text, 'REUSE_DETECTED'::text, 'ADMIN'::text, 'PASSWORD_CHANGE'::text, 'DEVICE_REVOKED'::text]))))
+check|core.specialties.specialties_archived_check|CHECK (((status = 'ARCHIVED'::text) = (archived_at IS NOT NULL)))
+check|core.specialties.specialties_code_check|CHECK ((code ~ '^[A-Z0-9_-]{1,32}$'::text))
+check|core.specialties.specialties_name_check|CHECK ((((name_ar IS NOT NULL) AND (length(btrim(name_ar)) > 0)) OR ((name_en IS NOT NULL) AND (length(btrim(name_en)) > 0))))
+check|core.specialties.specialties_name_length_check|CHECK (((length(name_ar) <= 120) AND (length(name_en) <= 120)))
+check|core.specialties.specialties_status_check|CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'ARCHIVED'::text])))
 check|core.tenant_entitlements.tenant_entitlements_key_check|CHECK ((entitlement_key ~ '^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$'::text))
 check|core.tenant_entitlements.tenant_entitlements_limit_check|CHECK (((limit_value IS NULL) OR (limit_value >= 0)))
 check|core.tenant_subscriptions.tenant_subscriptions_cancelled_check|CHECK (((status = 'CANCELLED'::text) = (cancelled_at IS NOT NULL)))
@@ -151,6 +156,23 @@ check|core.tenants.tenants_legal_name_check|CHECK ((length(btrim(legal_name)) > 
 check|core.tenants.tenants_reporting_currency_check|CHECK ((reporting_currency ~ '^[A-Z]{3}$'::text))
 check|core.tenants.tenants_slug_check|CHECK ((slug ~ '^[a-z0-9][a-z0-9-]{1,62}$'::text))
 check|core.tenants.tenants_status_check|CHECK ((status = ANY (ARRAY['TRIAL'::text, 'ACTIVE'::text, 'SUSPENDED'::text, 'CLOSED'::text])))
+check|core.trainer_certifications.trainer_certifications_expiry_check|CHECK (((expires_on IS NULL) OR ((expires_on >= issued_on) AND (expires_on <= '2200-01-01'::date))))
+check|core.trainer_certifications.trainer_certifications_issued_check|CHECK (((issued_on >= '1950-01-01'::date) AND (issued_on <= '2100-01-01'::date)))
+check|core.trainer_certifications.trainer_certifications_issuer_check|CHECK (((length(btrim(issuer)) >= 1) AND (length(btrim(issuer)) <= 200)))
+check|core.trainer_certifications.trainer_certifications_number_check|CHECK (((certificate_no IS NULL) OR ((length(btrim(certificate_no)) >= 1) AND (length(btrim(certificate_no)) <= 64))))
+check|core.trainer_certifications.trainer_certifications_reason_check|CHECK (((revoked_reason IS NULL) OR ((length(btrim(revoked_reason)) >= 3) AND (length(btrim(revoked_reason)) <= 500))))
+check|core.trainer_certifications.trainer_certifications_revoked_check|CHECK ((((status = 'REVOKED'::text) = (revoked_at IS NOT NULL)) AND ((status = 'REVOKED'::text) = (revoked_reason IS NOT NULL))))
+check|core.trainer_certifications.trainer_certifications_status_check|CHECK ((status = ANY (ARRAY['UNVERIFIED'::text, 'VERIFIED'::text, 'REVOKED'::text])))
+check|core.trainer_certifications.trainer_certifications_title_check|CHECK (((length(btrim(title)) >= 1) AND (length(btrim(title)) <= 200)))
+check|core.trainer_certifications.trainer_certifications_verified_check|CHECK ((((status <> 'VERIFIED'::text) OR (verified_at IS NOT NULL)) AND ((status <> 'UNVERIFIED'::text) OR (verified_at IS NULL))))
+check|core.trainer_certifications.trainer_certifications_verified_pair_check|CHECK (((verified_at IS NULL) = (verified_by_actor IS NULL)))
+check|core.trainer_profiles.trainer_profiles_archived_check|CHECK (((status = 'ARCHIVED'::text) = (archived_at IS NOT NULL)))
+check|core.trainer_profiles.trainer_profiles_bio_length_check|CHECK (((length(bio_ar) <= 2000) AND (length(bio_en) <= 2000)))
+check|core.trainer_profiles.trainer_profiles_name_check|CHECK ((((display_name_ar IS NOT NULL) AND (length(btrim(display_name_ar)) > 0)) OR ((display_name_en IS NOT NULL) AND (length(btrim(display_name_en)) > 0))))
+check|core.trainer_profiles.trainer_profiles_name_length_check|CHECK (((length(display_name_ar) <= 120) AND (length(display_name_en) <= 120)))
+check|core.trainer_profiles.trainer_profiles_status_check|CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'INACTIVE'::text, 'ARCHIVED'::text])))
+check|core.trainer_specialties.trainer_specialties_removed_check|CHECK (((status = 'REMOVED'::text) = (removed_at IS NOT NULL)))
+check|core.trainer_specialties.trainer_specialties_status_check|CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'REMOVED'::text])))
 check|core.user_credentials.user_credentials_algorithm_check|CHECK ((algorithm = ANY (ARRAY['argon2id'::text, 'scrypt'::text])))
 check|core.user_credentials.user_credentials_failed_attempts_check|CHECK ((failed_attempts >= 0))
 check|core.user_credentials.user_credentials_hash_check|CHECK ((length(password_hash) >= 20))
@@ -173,6 +195,7 @@ function|core.employee_check_refs(p_tenant uuid, p_branch uuid, p_department uui
 function|core.employees_after_insert()|secdef=false
 function|core.employees_after_terminate()|secdef=false
 function|core.employees_guard()|secdef=false
+function|core.employees_trainer_guard()|secdef=false
 function|core.entitlement_limit(p_key text)|secdef=false
 function|core.file_objects_guard()|secdef=false
 function|core.file_storage_used()|secdef=false
@@ -233,9 +256,16 @@ function|core.roles_immutable()|secdef=false
 function|core.rotate_refresh_token(p_old_hash bytea, p_new_hash bytea, p_new_expires timestamp with time zone)|secdef=false
 function|core.seed_system_roles(p_tenant uuid)|secdef=false
 function|core.set_tenant(p_tenant uuid)|secdef=false
+function|core.specialties_guard()|secdef=false
 function|core.stale_person_registry_entries()|secdef=false
 function|core.tenant_subscriptions_guard()|secdef=false
 function|core.touch_updated_at()|secdef=false
+function|core.trainer_audit_detail()|secdef=false
+function|core.trainer_certifications_guard()|secdef=false
+function|core.trainer_check_file(p_tenant uuid, p_file uuid, p_kind text)|secdef=false
+function|core.trainer_lock_employee(p_tenant uuid, p_employee uuid)|secdef=false
+function|core.trainer_profiles_guard()|secdef=false
+function|core.trainer_specialties_guard()|secdef=false
 function|core.unregistered_person_references()|secdef=false
 function|core.uuid_v7()|secdef=false
 function|core.validate_branch()|secdef=false
@@ -337,6 +367,8 @@ grant|core.sequence_counters|platform_admin:INSERT,SELECT,UPDATE
 grant|core.sessions|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.sessions|app_runtime:INSERT,SELECT,UPDATE
 grant|core.sessions|platform_admin:SELECT
+grant|core.specialties|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.specialties|app_runtime:INSERT,SELECT
 grant|core.tenant_entitlements|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.tenant_entitlements|app_runtime:SELECT
 grant|core.tenant_entitlements|platform_admin:DELETE,INSERT,SELECT
@@ -349,6 +381,12 @@ grant|core.tenant_subscriptions|platform_admin:INSERT,SELECT,UPDATE
 grant|core.tenants|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.tenants|app_runtime:SELECT
 grant|core.tenants|platform_admin:INSERT,SELECT,UPDATE
+grant|core.trainer_certifications|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.trainer_certifications|app_runtime:INSERT,SELECT
+grant|core.trainer_profiles|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.trainer_profiles|app_runtime:INSERT,SELECT
+grant|core.trainer_specialties|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+grant|core.trainer_specialties|app_runtime:INSERT,SELECT
 grant|core.user_credentials|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 grant|core.user_credentials|app_runtime:INSERT,SELECT,UPDATE
 grant|core.users|app_migrator:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
@@ -409,6 +447,7 @@ policy|core.sequence_counters.platform_admin_all|ALL roles=platform_admin
 policy|core.sequence_counters.tenant_isolation|ALL roles=app_runtime
 policy|core.sessions.platform_admin_read|SELECT roles=platform_admin
 policy|core.sessions.tenant_isolation|ALL roles=app_runtime
+policy|core.specialties.tenant_isolation|ALL roles=app_runtime
 policy|core.tenant_entitlements.platform_admin_all|ALL roles=platform_admin
 policy|core.tenant_entitlements.tenant_isolation|ALL roles=app_runtime
 policy|core.tenant_permissions.platform_admin_all|ALL roles=platform_admin
@@ -417,6 +456,9 @@ policy|core.tenant_subscriptions.platform_admin_all|ALL roles=platform_admin
 policy|core.tenant_subscriptions.tenant_isolation|ALL roles=app_runtime
 policy|core.tenants.platform_admin_all|ALL roles=platform_admin
 policy|core.tenants.tenant_isolation|SELECT roles=app_runtime
+policy|core.trainer_certifications.tenant_isolation|ALL roles=app_runtime
+policy|core.trainer_profiles.tenant_isolation|ALL roles=app_runtime
+policy|core.trainer_specialties.tenant_isolation|ALL roles=app_runtime
 policy|core.user_credentials.tenant_isolation|ALL roles=app_runtime
 policy|core.users.platform_admin_read|SELECT roles=platform_admin
 policy|core.users.tenant_isolation|ALL roles=app_runtime
@@ -460,10 +502,14 @@ rls|core.role_permissions|enabled=true forced=true
 rls|core.roles|enabled=true forced=true
 rls|core.sequence_counters|enabled=true forced=true
 rls|core.sessions|enabled=true forced=true
+rls|core.specialties|enabled=true forced=true
 rls|core.tenant_entitlements|enabled=true forced=true
 rls|core.tenant_permissions|enabled=true forced=true
 rls|core.tenant_subscriptions|enabled=true forced=true
 rls|core.tenants|enabled=true forced=true
+rls|core.trainer_certifications|enabled=true forced=true
+rls|core.trainer_profiles|enabled=true forced=true
+rls|core.trainer_specialties|enabled=true forced=true
 rls|core.user_credentials|enabled=true forced=true
 rls|core.users|enabled=true forced=true
 role|app_migrator|super=false bypassrls=false login=false
@@ -489,6 +535,11 @@ sequence-or-index|core.resource_holds_resource_idx|CREATE INDEX resource_holds_r
 sequence-or-index|core.resources_parent_idx|CREATE INDEX resources_parent_idx ON core.resources USING btree (tenant_id, parent_id) WHERE (parent_id IS NOT NULL)
 sequence-or-index|core.role_assignments_live_tenant_uq|CREATE UNIQUE INDEX role_assignments_live_tenant_uq ON core.role_assignments USING btree (tenant_id, user_id, role_id) WHERE ((scope_kind = 'TENANT'::text) AND (status = ANY (ARRAY['PENDING'::text, 'ACTIVE'::text])))
 sequence-or-index|core.tenant_subscriptions_live_uq|CREATE UNIQUE INDEX tenant_subscriptions_live_uq ON core.tenant_subscriptions USING btree (tenant_id) WHERE (status <> 'CANCELLED'::text)
+sequence-or-index|core.trainer_certifications_actor_idx|CREATE INDEX trainer_certifications_actor_idx ON core.trainer_certifications USING btree (tenant_id, verified_by_actor) WHERE (verified_by_actor IS NOT NULL)
+sequence-or-index|core.trainer_certifications_evidence_idx|CREATE INDEX trainer_certifications_evidence_idx ON core.trainer_certifications USING btree (tenant_id, evidence_file_id) WHERE (evidence_file_id IS NOT NULL)
+sequence-or-index|core.trainer_profiles_one_live_per_employee_uq|CREATE UNIQUE INDEX trainer_profiles_one_live_per_employee_uq ON core.trainer_profiles USING btree (tenant_id, employee_id) WHERE (status <> 'ARCHIVED'::text)
+sequence-or-index|core.trainer_profiles_photo_idx|CREATE INDEX trainer_profiles_photo_idx ON core.trainer_profiles USING btree (tenant_id, photo_file_id) WHERE (photo_file_id IS NOT NULL)
+sequence-or-index|core.trainer_specialties_one_active_uq|CREATE UNIQUE INDEX trainer_specialties_one_active_uq ON core.trainer_specialties USING btree (tenant_id, profile_id, specialty_id) WHERE (status = 'ACTIVE'::text)
 sequence-or-index|core.users_tenant_email_uq|CREATE UNIQUE INDEX users_tenant_email_uq ON core.users USING btree (tenant_id, email) WHERE (email IS NOT NULL)
 sequence-or-index|core.users_tenant_phone_uq|CREATE UNIQUE INDEX users_tenant_phone_uq ON core.users USING btree (tenant_id, phone_e164) WHERE (phone_e164 IS NOT NULL)
 trigger|core.actor_assertion_events.actor_assertion_events_append_only|CREATE TRIGGER actor_assertion_events_append_only BEFORE DELETE OR UPDATE ON core.actor_assertion_events FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
@@ -519,6 +570,7 @@ trigger|core.employees.employees_guard|CREATE TRIGGER employees_guard BEFORE INS
 trigger|core.employees.employees_no_delete|CREATE TRIGGER employees_no_delete BEFORE DELETE ON core.employees FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
 trigger|core.employees.employees_tenant_immutable|CREATE TRIGGER employees_tenant_immutable BEFORE UPDATE ON core.employees FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.employees.employees_touch|CREATE TRIGGER employees_touch BEFORE UPDATE ON core.employees FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
+trigger|core.employees.employees_trainer_guard|CREATE TRIGGER employees_trainer_guard BEFORE UPDATE ON core.employees FOR EACH ROW WHEN (((new.status = 'TERMINATED'::text) AND (old.status <> 'TERMINATED'::text))) EXECUTE FUNCTION core.employees_trainer_guard()
 trigger|core.file_objects.file_objects_audit|CREATE TRIGGER file_objects_audit AFTER INSERT OR UPDATE ON core.file_objects FOR EACH ROW EXECUTE FUNCTION core.person_operation_audit('file_object', 'created')
 trigger|core.file_objects.file_objects_guard|CREATE TRIGGER file_objects_guard BEFORE INSERT OR UPDATE ON core.file_objects FOR EACH ROW EXECUTE FUNCTION core.file_objects_guard()
 trigger|core.file_objects.file_objects_no_delete|CREATE TRIGGER file_objects_no_delete BEFORE DELETE ON core.file_objects FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
@@ -591,12 +643,36 @@ trigger|core.roles.roles_touch|CREATE TRIGGER roles_touch BEFORE UPDATE ON core.
 trigger|core.sequence_counters.sequence_counters_touch|CREATE TRIGGER sequence_counters_touch BEFORE UPDATE ON core.sequence_counters FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.sessions.sessions_tenant_immutable|CREATE TRIGGER sessions_tenant_immutable BEFORE UPDATE ON core.sessions FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.sessions.sessions_touch|CREATE TRIGGER sessions_touch BEFORE UPDATE ON core.sessions FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
+trigger|core.specialties.specialties_audit_detail|CREATE TRIGGER specialties_audit_detail AFTER INSERT OR UPDATE ON core.specialties FOR EACH ROW EXECUTE FUNCTION core.trainer_audit_detail()
+trigger|core.specialties.specialties_audit|CREATE TRIGGER specialties_audit AFTER INSERT OR UPDATE ON core.specialties FOR EACH ROW EXECUTE FUNCTION core.person_operation_audit('specialty', 'created')
+trigger|core.specialties.specialties_guard|CREATE TRIGGER specialties_guard BEFORE INSERT OR UPDATE ON core.specialties FOR EACH ROW EXECUTE FUNCTION core.specialties_guard()
+trigger|core.specialties.specialties_no_delete|CREATE TRIGGER specialties_no_delete BEFORE DELETE ON core.specialties FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
+trigger|core.specialties.specialties_tenant_immutable|CREATE TRIGGER specialties_tenant_immutable BEFORE UPDATE ON core.specialties FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.specialties.specialties_touch|CREATE TRIGGER specialties_touch BEFORE UPDATE ON core.specialties FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.tenant_entitlements.tenant_entitlements_tenant_immutable|CREATE TRIGGER tenant_entitlements_tenant_immutable BEFORE UPDATE ON core.tenant_entitlements FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.tenant_permissions.tenant_permissions_tenant_immutable|CREATE TRIGGER tenant_permissions_tenant_immutable BEFORE UPDATE ON core.tenant_permissions FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.tenant_subscriptions.tenant_subscriptions_guard|CREATE TRIGGER tenant_subscriptions_guard BEFORE INSERT OR UPDATE ON core.tenant_subscriptions FOR EACH ROW EXECUTE FUNCTION core.tenant_subscriptions_guard()
 trigger|core.tenant_subscriptions.tenant_subscriptions_tenant_immutable|CREATE TRIGGER tenant_subscriptions_tenant_immutable BEFORE UPDATE ON core.tenant_subscriptions FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.tenant_subscriptions.tenant_subscriptions_touch|CREATE TRIGGER tenant_subscriptions_touch BEFORE UPDATE ON core.tenant_subscriptions FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.tenants.tenants_touch|CREATE TRIGGER tenants_touch BEFORE UPDATE ON core.tenants FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
+trigger|core.trainer_certifications.trainer_certifications_audit_detail|CREATE TRIGGER trainer_certifications_audit_detail AFTER INSERT OR UPDATE ON core.trainer_certifications FOR EACH ROW EXECUTE FUNCTION core.trainer_audit_detail()
+trigger|core.trainer_certifications.trainer_certifications_audit|CREATE TRIGGER trainer_certifications_audit AFTER INSERT OR UPDATE ON core.trainer_certifications FOR EACH ROW EXECUTE FUNCTION core.person_operation_audit('trainer_certification', 'created')
+trigger|core.trainer_certifications.trainer_certifications_guard|CREATE TRIGGER trainer_certifications_guard BEFORE INSERT OR UPDATE ON core.trainer_certifications FOR EACH ROW EXECUTE FUNCTION core.trainer_certifications_guard()
+trigger|core.trainer_certifications.trainer_certifications_no_delete|CREATE TRIGGER trainer_certifications_no_delete BEFORE DELETE ON core.trainer_certifications FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
+trigger|core.trainer_certifications.trainer_certifications_tenant_immutable|CREATE TRIGGER trainer_certifications_tenant_immutable BEFORE UPDATE ON core.trainer_certifications FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.trainer_certifications.trainer_certifications_touch|CREATE TRIGGER trainer_certifications_touch BEFORE UPDATE ON core.trainer_certifications FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
+trigger|core.trainer_profiles.trainer_profiles_audit_detail|CREATE TRIGGER trainer_profiles_audit_detail AFTER INSERT OR UPDATE ON core.trainer_profiles FOR EACH ROW EXECUTE FUNCTION core.trainer_audit_detail()
+trigger|core.trainer_profiles.trainer_profiles_audit|CREATE TRIGGER trainer_profiles_audit AFTER INSERT OR UPDATE ON core.trainer_profiles FOR EACH ROW EXECUTE FUNCTION core.person_operation_audit('trainer_profile', 'created')
+trigger|core.trainer_profiles.trainer_profiles_guard|CREATE TRIGGER trainer_profiles_guard BEFORE INSERT OR UPDATE ON core.trainer_profiles FOR EACH ROW EXECUTE FUNCTION core.trainer_profiles_guard()
+trigger|core.trainer_profiles.trainer_profiles_no_delete|CREATE TRIGGER trainer_profiles_no_delete BEFORE DELETE ON core.trainer_profiles FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
+trigger|core.trainer_profiles.trainer_profiles_tenant_immutable|CREATE TRIGGER trainer_profiles_tenant_immutable BEFORE UPDATE ON core.trainer_profiles FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.trainer_profiles.trainer_profiles_touch|CREATE TRIGGER trainer_profiles_touch BEFORE UPDATE ON core.trainer_profiles FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
+trigger|core.trainer_specialties.trainer_specialties_audit_detail|CREATE TRIGGER trainer_specialties_audit_detail AFTER INSERT OR UPDATE ON core.trainer_specialties FOR EACH ROW EXECUTE FUNCTION core.trainer_audit_detail()
+trigger|core.trainer_specialties.trainer_specialties_audit|CREATE TRIGGER trainer_specialties_audit AFTER INSERT OR UPDATE ON core.trainer_specialties FOR EACH ROW EXECUTE FUNCTION core.person_operation_audit('trainer_specialty', 'created')
+trigger|core.trainer_specialties.trainer_specialties_guard|CREATE TRIGGER trainer_specialties_guard BEFORE INSERT OR UPDATE ON core.trainer_specialties FOR EACH ROW EXECUTE FUNCTION core.trainer_specialties_guard()
+trigger|core.trainer_specialties.trainer_specialties_no_delete|CREATE TRIGGER trainer_specialties_no_delete BEFORE DELETE ON core.trainer_specialties FOR EACH ROW EXECUTE FUNCTION core.forbid_mutation()
+trigger|core.trainer_specialties.trainer_specialties_tenant_immutable|CREATE TRIGGER trainer_specialties_tenant_immutable BEFORE UPDATE ON core.trainer_specialties FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
+trigger|core.trainer_specialties.trainer_specialties_touch|CREATE TRIGGER trainer_specialties_touch BEFORE UPDATE ON core.trainer_specialties FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.user_credentials.user_credentials_tenant_immutable|CREATE TRIGGER user_credentials_tenant_immutable BEFORE UPDATE ON core.user_credentials FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()
 trigger|core.user_credentials.user_credentials_touch|CREATE TRIGGER user_credentials_touch BEFORE UPDATE ON core.user_credentials FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at()
 trigger|core.users.users_tenant_immutable|CREATE TRIGGER users_tenant_immutable BEFORE UPDATE ON core.users FOR EACH ROW EXECUTE FUNCTION core.forbid_tenant_change()

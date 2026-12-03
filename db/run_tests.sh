@@ -34,6 +34,9 @@ ADMIN_PORT="$ADMIN_PORT" bash tests/55_scope_lock_concurrency.sh >>"$OUT" 2>&1 |
 echo "== tests/58_resource_overlap_concurrency.sh" >>"$OUT"
 ADMIN_PORT="$ADMIN_PORT" bash tests/58_resource_overlap_concurrency.sh >>"$OUT" 2>&1 || { echo "FAILED in resource overlap concurrency test"; tail -25 "$OUT"; exit 1; }
 
+echo "== tests/60_trainer_concurrency.sh" >>"$OUT"
+ADMIN_PORT="$ADMIN_PORT" bash tests/60_trainer_concurrency.sh >>"$OUT" 2>&1 || { echo "FAILED in trainer concurrency test"; tail -25 "$OUT"; exit 1; }
+
 pass=$(grep -c 'PASS:' "$OUT" || true)
 fail=$(grep -c 'TEST FAILED' "$OUT" || true)
 
@@ -42,7 +45,7 @@ awk '/^== tests\// { f = $2; p[f] += 0; next } /PASS:/ { p[f]++ } /TEST FAILED/ 
      END { for (k in p) printf "TEST-FILE %s pass=%d fail=%d\n", k, p[k], x[k] + 0 }' "$OUT" | sort
 
 # The per-assertion lines of the two 1C-6 tests (57 single session, 58 real multi-session), so each required id can be read in the CI log.
-grep -E 'PASS: (RC|RO|RS|RR)-' "$OUT" | sed -E 's/^.*PASS: /ASSERT /' | sort -u
+grep -E 'PASS: (RC|RO|RS|RR|TS)-' "$OUT" | sed -E 's/^.*PASS: /ASSERT /' | sort -u
 
 # Every id in db/ci/required-test-ids.expected must appear as a PASS line of THIS run; an id that is missing fails the run (a test file that
 # silently stops running, or an id renamed, can no longer pass unnoticed behind an aggregate count).

@@ -51,3 +51,12 @@ ALTER TABLE "role_assignments" DROP CONSTRAINT "role_assignments_tenant_id_revok
 
 -- DropForeignKey
 ALTER TABLE "sessions" DROP CONSTRAINT "sessions_tenant_id_device_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "trainer_certifications" DROP CONSTRAINT "trainer_certifications_tenant_id_evidence_file_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "trainer_certifications" DROP CONSTRAINT "trainer_certifications_tenant_id_verified_by_actor_fkey";
+
+-- DropForeignKey
+ALTER TABLE "trainer_profiles" DROP CONSTRAINT "trainer_profiles_tenant_id_photo_file_id_fkey";
