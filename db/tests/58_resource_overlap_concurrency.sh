@@ -231,6 +231,28 @@ $(PARK 58001)"; PA=$LAST
   stop_hold
   ok "wait_pid $PA 30 && wait_pid $PB 30 && grep -q DONE_COMMITTED $T/a8.out && grep -q 'every ancestor to be ACTIVE' $T/b8.out" "RS-4c($target) the parent's change committed and the child's hold was REFUSED (ancestor no longer ACTIVE)"
   chk "$(status_of "$RP") = '$target' AND $(active_future "$RC") = 0" "RS-4d($target) final state: parent $target, no ACTIVE future hold below it"
+
+  # ---- 6. and 7. (closure patch) a THREE-level chain, grandparent -> parent -> grandchild: the lock covers every ancestor, not only the parent
+  nid; RG=$NID; mkres "$RG" "RS6G${target:0:1}-$$"; nid; RM=$NID; mkres "$RM" "RS6M${target:0:1}-$$" "$RG"; nid; RL=$NID; mkres "$RL" "RS6L${target:0:1}-$$" "$RM"
+  start_hold 58001
+  bg asession c58_A a14.out "$OWN1" "$(hold_sql "$RL" '2090-02-05 10:00+00' '2090-02-05 11:00+00')
+$(PARK 58001)"; PA=$LAST
+  ok "wait_until \"$(parked c58_A)\" 30" "RS-6a($target) a hold on the GRANDCHILD is in flight (it share-locks the grandchild, the parent and the grandparent)"
+  bg asession c58_B b14.out "$OWN1" "UPDATE core.resources SET status = '$target' WHERE id = '$RG';"; PB=$LAST
+  ok "wait_until \"$(blocked c58_B)\" 30" "RS-6b($target) the status change of the GRANDPARENT is BLOCKED behind the grandchild's hold"
+  stop_hold
+  ok "wait_pid $PA 30 && wait_pid $PB 30 && grep -q DONE_COMMITTED $T/a14.out && grep -q 'future ACTIVE hold' $T/b14.out && ! grep -q DONE_COMMITTED $T/b14.out" "RS-6c($target) the grandchild's hold committed and the grandparent's status change was REFUSED (descendant hold two levels down)"
+  chk "$(status_of "$RG") = 'ACTIVE' AND $(active_future "$RL") = 1" "RS-6d($target) final state: the grandparent stays ACTIVE and the grandchild keeps its hold"
+  nid; RG=$NID; mkres "$RG" "RS7G${target:0:1}-$$"; nid; RM=$NID; mkres "$RM" "RS7M${target:0:1}-$$" "$RG"; nid; RL=$NID; mkres "$RL" "RS7L${target:0:1}-$$" "$RM"
+  start_hold 58001
+  bg asession c58_A a15.out "$OWN1" "UPDATE core.resources SET status = '$target' WHERE id = '$RG';
+$(PARK 58001)"; PA=$LAST
+  ok "wait_until \"$(parked c58_A)\" 30" "RS-7a($target) the GRANDPARENT's status change is in flight"
+  bg asession c58_B b15.out "$OWN1" "$(hold_sql "$RL" '2090-02-06 10:00+00' '2090-02-06 11:00+00')"; PB=$LAST
+  ok "wait_until \"$(blocked c58_B)\" 30" "RS-7b($target) the hold on the GRANDCHILD is BLOCKED behind the grandparent's status change"
+  stop_hold
+  ok "wait_pid $PA 30 && wait_pid $PB 30 && grep -q DONE_COMMITTED $T/a15.out && grep -q 'every ancestor to be ACTIVE' $T/b15.out && ! grep -q DONE_COMMITTED $T/b15.out" "RS-7c($target) the grandparent's change committed and the grandchild's hold was REFUSED (an ancestor two levels up is no longer ACTIVE)"
+  chk "$(status_of "$RG") = '$target' AND $(active_future "$RL") = 0" "RS-7d($target) final state: grandparent $target, no ACTIVE future hold below it"
 done
 
 # ---- RS-5: two simultaneous status changes of the same resource: they serialise; the second sees the first one's result

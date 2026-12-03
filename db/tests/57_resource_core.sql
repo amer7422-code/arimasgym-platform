@@ -31,6 +31,8 @@
 \set HB '00000000-0000-7000-8000-0000000d2b01'
 \set ROLE '00000000-0000-7000-8000-0000000d3001'
 \set ASG  '00000000-0000-7000-8000-0000000d3002'
+\set ROLEB '00000000-0000-7000-8000-0000000d3003'
+\set ASGB  '00000000-0000-7000-8000-0000000d3004'
 
 -- A role that holds resource.hold.release, assigned to MGR for branch A1 ONLY. Created as superuser inside the calling transaction (guards off for the
 -- fixture rows); nothing outside the transaction. The six system roles hold the code nowhere (RC-01h).
@@ -48,6 +50,24 @@ BEGIN
   SET LOCAL session_replication_role = origin;
 END $fn$;
 GRANT EXECUTE ON FUNCTION tt.rc_grant() TO PUBLIC;
+
+-- The same for tenant B (closure patch, RC-09): OWNB holds resource.hold.release for branch B1, so a refusal in RC-09 is the tenant boundary and not a missing permission.
+CREATE OR REPLACE FUNCTION tt.rc_grant_b() RETURNS void
+LANGUAGE plpgsql AS $fn$
+BEGIN
+  SET LOCAL session_replication_role = replica;
+  -- tenant B's ceiling holds only branch.read and role.read (48_authorization.sql); has_permission needs the code in the ceiling as well as in the role
+  INSERT INTO core.tenant_permissions (tenant_id, permission_code) VALUES ('00000000-0000-7000-8000-00000000000b', 'resource.hold.release');
+  INSERT INTO core.roles (id, tenant_id, kind, name_en) VALUES ('00000000-0000-7000-8000-0000000d3003', '00000000-0000-7000-8000-00000000000b', 'CUSTOM', 'RC hold releaser B');
+  INSERT INTO core.role_permissions (tenant_id, role_id, permission_code) VALUES ('00000000-0000-7000-8000-00000000000b', '00000000-0000-7000-8000-0000000d3003', 'resource.hold.release');
+  INSERT INTO core.role_assignments (id, tenant_id, user_id, role_id, scope_kind, status, assigned_by, decided_by, decided_at)
+    VALUES ('00000000-0000-7000-8000-0000000d3004', '00000000-0000-7000-8000-00000000000b', '00000000-0000-7000-8000-0000000f0b01', '00000000-0000-7000-8000-0000000d3003',
+            'BRANCHES', 'ACTIVE', '00000000-0000-7000-8000-0000000f0b01', '00000000-0000-7000-8000-0000000f0b01', now());
+  INSERT INTO core.role_assignment_branches (tenant_id, assignment_id, branch_id)
+    VALUES ('00000000-0000-7000-8000-00000000000b', '00000000-0000-7000-8000-0000000d3004', '00000000-0000-7000-8000-0000000000b1');
+  SET LOCAL session_replication_role = origin;
+END $fn$;
+GRANT EXECUTE ON FUNCTION tt.rc_grant_b() TO PUBLIC;
 
 -- ================================================================ RC-01 structure, RLS, privileges, catalogue
 SELECT tt.assert((SELECT count(*) FROM pg_class WHERE oid IN ('core.resources'::regclass, 'core.resource_holds'::regclass) AND relrowsecurity AND relforcerowsecurity AND relowner = 'app_migrator'::regrole) = 2,
@@ -272,6 +292,60 @@ SELECT tt.expect_sqlstate(format($q$UPDATE core.resource_holds SET status = 'REL
 SELECT tt.assert((SELECT status = 'ACTIVE' AND released_at IS NULL FROM core.resource_holds WHERE id = :'H1'), 'RC-06h the hold stays ACTIVE when its audit row cannot be written (RR-9)');
 ROLLBACK;
 DROP FUNCTION tt.rc_break_audit();
+
+-- ================================================================ RC-08 a three-level hierarchy, grandparent -> parent -> child (D-16 A: every ancestor, not only the parent) (closure patch)
+BEGIN; SELECT tt.rc_grant(); SET LOCAL ROLE app_runtime; SELECT core.set_tenant(:'A'); SELECT tt.as_actor(:'OWN1');
+INSERT INTO core.resources (id, tenant_id, branch_id, resource_type, code, name_en) VALUES (:'R1', :'A', :'A1', 'POOL', 'G1', 'Grandparent');
+INSERT INTO core.resources (id, tenant_id, branch_id, parent_id, resource_type, code, name_en) VALUES (:'R2', :'A', :'A1', :'R1', 'ZONE', 'P1', 'Parent');
+INSERT INTO core.resources (id, tenant_id, branch_id, parent_id, resource_type, code, name_en) VALUES (:'R3', :'A', :'A1', :'R2', 'COURT', 'C1', 'Child');
+UPDATE core.resources SET status = 'INACTIVE' WHERE id = :'R1';
+SELECT tt.assert((SELECT status FROM core.resources WHERE id = :'R1') = 'INACTIVE' AND (SELECT status FROM core.resources WHERE id = :'R2') = 'ACTIVE'
+                 AND (SELECT status FROM core.resources WHERE id = :'R3') = 'ACTIVE', 'RC-08a the grandparent is INACTIVE while the parent and the child are still ACTIVE (the database does not cascade)');
+SELECT tt.expect_sqlstate(format($q$INSERT INTO core.resource_holds (tenant_id, resource_id, starts_at, ends_at) VALUES (%L, %L, '2090-11-01 10:00+00', '2090-11-01 11:00+00')$q$, :'A', :'R3'),
+  '23000', 'RC-08b NEGATIVE (D-16 A): a hold on the grandchild is refused when the GRANDPARENT is INACTIVE, although the parent and the child are ACTIVE');
+SELECT tt.expect_sqlstate(format($q$INSERT INTO core.resource_holds (tenant_id, resource_id, starts_at, ends_at) VALUES (%L, %L, '2090-11-01 10:00+00', '2090-11-01 11:00+00')$q$, :'A', :'R2'),
+  '23000', 'RC-08c NEGATIVE (D-16 A): a hold on the parent is refused when its own parent is INACTIVE');
+UPDATE core.resources SET status = 'ACTIVE' WHERE id = :'R1';
+INSERT INTO core.resource_holds (id, tenant_id, resource_id, starts_at, ends_at) VALUES (:'H1', :'A', :'R3', '2090-11-01 10:00+00', '2090-11-01 11:00+00');
+SELECT tt.assert((SELECT status FROM core.resource_holds WHERE id = :'H1') = 'ACTIVE', 'RC-08d POSITIVE: once the grandparent is ACTIVE again the grandchild hold is accepted');
+SELECT tt.expect_sqlstate(format($q$UPDATE core.resources SET status = 'INACTIVE' WHERE id = %L$q$, :'R1'), '23000',
+  'RC-08e NEGATIVE: the grandparent cannot be made INACTIVE while the grandchild has a future ACTIVE hold');
+SELECT tt.as_actor(:'MGR');
+UPDATE core.resource_holds SET status = 'RELEASED', release_reason = 'CUSTOMER_CANCELLED' WHERE id = :'H1';
+UPDATE core.resources SET status = 'INACTIVE' WHERE id = :'R1';
+SELECT tt.assert((SELECT status FROM core.resources WHERE id = :'R1') = 'INACTIVE', 'RC-08f POSITIVE: after the grandchild hold is released the grandparent can be made INACTIVE');
+UPDATE core.resources SET status = 'ARCHIVED' WHERE id = :'R1';
+SELECT tt.expect_sqlstate(format($q$INSERT INTO core.resource_holds (tenant_id, resource_id, starts_at, ends_at) VALUES (%L, %L, '2090-11-02 10:00+00', '2090-11-02 11:00+00')$q$, :'A', :'R3'),
+  '23000', 'RC-08g NEGATIVE (D-16 A): a hold on the grandchild is refused when the GRANDPARENT is ARCHIVED');
+ROLLBACK;
+
+-- ================================================================ RC-09 release refused for another tenant and after the hold has already changed (closure patch for the D-14 ruling)
+BEGIN; SELECT tt.rc_grant(); SELECT tt.rc_grant_b(); SET LOCAL ROLE app_runtime; SELECT core.set_tenant(:'A'); SELECT tt.as_actor(:'OWN1');
+INSERT INTO core.resources (id, tenant_id, branch_id, resource_type, code, name_en) VALUES (:'R1', :'A', :'A1', 'COURT', 'C1', 'Court in A1');
+INSERT INTO core.resource_holds (id, tenant_id, resource_id, starts_at, ends_at) VALUES (:'H1', :'A', :'R1', '2090-12-01 10:00+00', '2090-12-01 11:00+00');
+INSERT INTO core.resource_holds (id, tenant_id, resource_id, starts_at, ends_at) VALUES (:'H2', :'A', :'R1', '2090-12-02 10:00+00', '2090-12-02 11:00+00');
+SELECT tt.as_actor(:'MGR');
+UPDATE core.resource_holds SET status = 'RELEASED', release_reason = 'CUSTOMER_CANCELLED' WHERE id = :'H1';
+SELECT released_at AS h1_released_at FROM core.resource_holds WHERE id = :'H1' \gset
+SELECT tt.expect_sqlstate(format($q$UPDATE core.resource_holds SET status = 'RELEASED', release_reason = 'SECOND_TRY' WHERE id = %L$q$, :'H1'), '23000',
+  'RC-09a NEGATIVE: a hold that is already RELEASED cannot be released again, even by an actor who holds the permission');
+SELECT tt.assert((SELECT release_reason = 'CUSTOMER_CANCELLED' AND released_at = :'h1_released_at'::timestamptz AND status = 'RELEASED' FROM core.resource_holds WHERE id = :'H1'),
+  'RC-09b the refused second release changed nothing: the first reason and the first released_at stand');
+-- tenant B: a real holder of the release permission in its own branch B1
+SELECT core.set_tenant(:'B'); SELECT tt.as_actor(:'OWNB');
+INSERT INTO core.resources (id, tenant_id, branch_id, resource_type, code, name_en) VALUES (:'RB', :'B', :'B1', 'COURT', 'C1', 'B court');
+INSERT INTO core.resource_holds (id, tenant_id, resource_id, starts_at, ends_at) VALUES (:'HB', :'B', :'RB', '2090-12-03 10:00+00', '2090-12-03 11:00+00');
+UPDATE core.resource_holds SET status = 'RELEASED', release_reason = 'CUSTOMER_CANCELLED' WHERE id = :'HB';
+SELECT tt.assert((SELECT status FROM core.resource_holds WHERE id = :'HB') = 'RELEASED', 'RC-09c POSITIVE (control): the tenant B actor holds resource.hold.release in B1 and releases a hold of its own tenant');
+SELECT tt.assert(tt.rows_affected(format($q$UPDATE core.resource_holds SET status = 'RELEASED', release_reason = 'WRONG_TENANT' WHERE id = %L$q$, :'H2')) = 0,
+  'RC-09d NEGATIVE: with tenant B context a release of tenant A''s ACTIVE hold touches no row, although the actor holds the permission in tenant B (RLS)');
+SELECT core.set_tenant(:'A');
+SELECT tt.assert((SELECT status = 'ACTIVE' AND released_at IS NULL AND release_reason IS NULL FROM core.resource_holds WHERE id = :'H2'), 'RC-09e tenant A''s hold is still ACTIVE with no release fields after the tenant B attempt');
+SELECT tt.as_actor(:'OWNB');
+SELECT tt.expect_sqlstate(format($q$UPDATE core.resource_holds SET status = 'RELEASED', release_reason = 'WRONG_TENANT' WHERE id = %L$q$, :'H2'), '42501',
+  'RC-09f NEGATIVE: under tenant A context an actor of tenant B (who holds the permission only in B) is refused the release of a tenant A hold');
+SELECT tt.assert((SELECT status = 'ACTIVE' AND released_at IS NULL AND release_reason IS NULL FROM core.resource_holds WHERE id = :'H2'), 'RC-09g tenant A''s hold is still ACTIVE after the tenant B actor''s refused release');
+ROLLBACK;
 
 -- ================================================================ RC-07 the CHECK constraints stand alone (triggers off: session_replication_role = replica)
 BEGIN; SET LOCAL session_replication_role = replica;

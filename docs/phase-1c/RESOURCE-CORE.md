@@ -36,6 +36,9 @@ applied to production.
 
 1. **No definer function for release (D-14).** Release is a guarded UPDATE with a column privilege (`status`, `released_at`, `release_reason`) and a
    trigger that checks `resource.hold.release` in the resource's branch. Consequence: the SECURITY DEFINER pin (S05) did not change.
+   **Owner ruling 2026-12-03 02:17: this mechanism is accepted** (no new SECURITY DEFINER function), on the conditions that the documents are aligned
+   and that wrong-tenant release and release after a status change are explicitly verified. The closure patch of 2026-12-03 does both: RC-09
+   (below) and this alignment. `PHASE-1C-6-FINAL-PREEXECUTION-PLAN.md` section 4 and `docs/phase-1b/ACCEPTANCE-GATE.md` carry the same note.
 2. **Permission code format relaxed.** `permissions_code_check` now allows one or two dots (`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,2}$`), because
    `resource.hold.release` has three segments. The PG-05 pin of that constraint was updated; RC-01k and RC-01l test that malformed codes and
    four-segment codes are still refused.
@@ -58,7 +61,14 @@ applied to production.
 
 ## Tests
 
-- `db/tests/57_resource_core.sql`: 83 assertions RC-01..RC-07 (single session; RC-06g/h are the induced audit failure, RR-9).
-- `db/tests/58_resource_overlap_concurrency.sh`: 74 assertions RO / RS / RR (separate psql processes, advisory-lock barriers, `pg_stat_activity`
-  proof that the second session is blocked).
+- `db/tests/57_resource_core.sql`: 97 assertions RC-01..RC-09 (single session; RC-06g/h are the induced audit failure, RR-9). Closure patch
+  2026-12-03 added RC-08a..g (three-level chain grandparent, parent, grandchild: no cascade on deactivation; a grandchild hold is refused while the
+  grandparent is INACTIVE or ARCHIVED, and a hold on the parent is refused while its own parent is INACTIVE; the grandparent cannot be deactivated while the
+  grandchild has a future ACTIVE hold) and RC-09a..g (second release of an already RELEASED hold refused with 23000 and its first reason and
+  `released_at` unchanged; another tenant's hold cannot be released: zero rows under that tenant's context, and 42501 for a tenant-B actor
+  under tenant A's context; the hold stays ACTIVE; a positive control release in tenant B succeeds).
+- `db/tests/58_resource_overlap_concurrency.sh`: 90 assertions RO / RS / RR (separate psql processes, advisory-lock barriers, `pg_stat_activity`
+  proof that the second session is blocked). Closure patch added RS-6a..d and RS-7a..d for each of INACTIVE and ARCHIVED: a grandchild hold in
+  flight versus a later status change of the grandparent, and a grandparent status change in flight versus a later grandchild hold; both orderings
+  end consistent (the lock covers every ancestor, not only the parent).
 - `db/ci/required-test-ids.expected`: every id above must appear as a PASS line; `db/run_tests.sh` fails the run if one is missing.
